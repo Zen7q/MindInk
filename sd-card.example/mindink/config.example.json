@@ -1,0 +1,17 @@
+{
+  "server_url": "http://192.168.1.100:8000",
+  "api_key": "replace-with-your-backend-api-key",
+  "wifi_ssid": "replace-with-home-wifi",
+  "wifi_password": "replace-with-wifi-password",
+  "apn": "replace-with-carrier-apn",
+  "ca_file": "/mindink/ca.pem",
+  "settings": {
+    "transport": 0,
+    "result_timeout": 20,
+    "record_seconds": 60,
+    "mic_gain": 2,
+    "adc_volume": 200,
+    "minimum_mv": 3500,
+    "language": "uk"
+  }
+}

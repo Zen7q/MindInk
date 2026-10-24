@@ -1,0 +1,37 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    platform: linux/arm64
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      VAULT_PATH: /data/vault
+      CHROMA_PATH: /data/chroma
+      QUEUE_PATH: /data/queue
+      BOOKS_PATH: /data/books
+      PORT: "8000"
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    volumes:
+      - ${VAULT_HOST_PATH:-./data/vault}:/data/vault
+      - chroma:/data/chroma
+      - queue:/data/queue
+      - books:/data/books
+    stop_grace_period: 30s
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.2
+    platform: linux/arm64
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  chroma:
+  queue:
+  books:

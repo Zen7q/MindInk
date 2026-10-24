@@ -1,0 +1,53 @@
+# Open questions and evidence limits
+
+All entries are TODO(verify), unless identified as an observed source/document discrepancy. No item below was fixed as part of this read-only research. No failing hardware behavior is inferred merely from a suspicious implementation.
+
+## Audit completeness
+
+1. **The whole-repository study is incomplete.** The exact per-file coverage and unread inventory are in [09](09_GLOSSARY_AND_INDEX.md). Source bodies still needing substantial work include HTML/CSS/layout algorithms, glyph/FreeType internals, image decoders, all protection/crypto paths, full OPDS/auth/downloader code, plugin catalogue/events implementation, library/clipping migrations, XTC, all settings/theme screens, framework internals and most test/tool bodies. The scope exceeds the reviewed subset; an inventory/symbol match is never counted as a full read.
+2. **Not every cache/file schema or third-party licence is established.** [05](05_FONTS_STORAGE_CACHE.md) and [01](01_BUILD_AND_BOARD.md) distinguish known schemas/notices from pending transitive audit. In particular, wolfSSL's local GPL declaration and nested SDK/toolchain licences must not be covered over by the repository MIT label. No legal conclusion is drawn.
+3. **Exact SD write/read trace for the user's book is not measured.** First-open paths in `Epub::load`, `Section` and `renderContents` are conditional on earlier library/cover work, settings, plugins, source protection and interrupted builds. Obtain a bounded HAL trace or file snapshot in a separately authorized runtime check; do not promise a fixed sector sequence.
+4. **Current remote upstream is not audited.** The comparison uses the pinned base in `ports/ws397/upstream-revision.txt`; no remote fetch/latest-history comparison was performed.
+
+## Hardware and future audio/cellular
+
+5. Validate card-equipped boot, long Ukrainian filenames, EPUB/TXT rendering, selected Noto Serif fallback, image grayscale and all rotations. Earlier `FLASH_RESULT.md` confirms only flash/no-card boot/BUSY/PWR-log behavior, not reading.
+6. Measure GPIO5 wake, held-contact suppression, explicit/inactivity sleep, USB/battery cases, current draw and false wakes. `sleepWithStickWake` waits indefinitely while center stays low; a stuck contact can delay final deep sleep. Treat this as an intentional current implementation with a failure-mode question.
+7. Measure TG28 hardware hold shutdown on battery and USB. Prior log says enabled power-off at6s, while stock SDK comments assume4s. The port reads actual REG22/27 without rewriting them. Recording cannot rely on preventing software sleep alone.
+8. Confirm physical codec data directions, mic analogue routing/bias, MCLK/PLL/rate settings, codec I2C address and amplifier shutdown. `WS_EPAPER_397` is `NO_AUDIO/MicInput::None`; `Microphone.h` is PDM/Metalio-specific. No generic ES8311 capture is established.
+9. Check GPIO39 resistor population (amp control vs IMU INT1) and modem UART/header voltages/power. No modem model/interface has been specified; assigning a driver/pin set now would be guessing.
+10. Validate QMI8658 axes for this enclosure and standby current, RTC calendar validity/retention and battery/charge completion telemetry. Presence logs are insufficient (`HalTiltSensor`, `HalClock`, `Axp2101`).
+11. Audit all uses of `BoardConfig::DEFAULT_DEVICE` versus mutable `ACTIVE`: input pins are overridden at runtime only. A compile-time consumer retaining stock WS BOOT mapping could diverge. No concrete reachable offender was established in this audit.
+12. Establish shared I2C transaction ownership before adding a worker. `Axp2101.h:detail::readReg/updateReg` has no application-wide lock around multi-operation sequences; RTC/IMU/PMIC and a future codec share Wire. Prove actual interleavings/core Wire semantics rather than assuming either corruption or universal safety.
+
+## Concrete source concerns to reproduce
+
+13. **OTA version parsing:** `OtaUpdater::isUpdateNewer` declares version integers without initialization and ignores both sscanf conversion counts. A malformed release tag can leave values unset before comparison. Reproduce with malformed tags in a host-extracted test before implementing a fix; no bad official tag was observed.
+14. **Bookmark filename identity:** `BookmarkUtil::getBookmarkPath` maps `/A/B.epub` and `/A_B.epub` to the same flattened filename (also strips extension). These two distinct paths can share the bookmark JSON. This follows directly from the transformation; inspect migration/UI expectations before changing durable filenames.
+15. **Clipping signature omission:** `ReaderRenderSpec` contains `paragraphIndentSpaces`; `readerRenderSpecSignature` does not mix that field, although section validation compares the setting. If a clipping anchor's page-local word ordinals are accepted solely by that signature after indentation repagination, wrong-range highlighting is plausible. Full clipping consumers and a reproducer are needed before asserting a user-visible bug.
+16. **WebDAV COPY read failure:** `handleCopy` breaks on `read<=0` without marking a negative read as failure; a mid-file read error can leave `copyOk=true`. Check fault-injected short/truncated reads and final byte counts.
+17. **WebDAV hidden-path metadata/aliases:** `handlePropfind` does not first reject its requested protected path; it filters children differently. `isProtectedPath` lacks the sensitive-store helper's canonical/8.3-alias checks. Test direct hidden-resource metadata and alias access safely; no attack was performed and no credential disclosure is claimed proven.
+18. **Credential protection coverage:** `ProtectedPaths.h:SENSITIVE_FILES` names wifi/opds/koreader only. OPDS OAuth tokens, LCP passphrases/device identity and future voice/modem credentials require separate exposure review across file download, WebDAV, plugin-fs/fetch and user-enabled plugins. Existing browser capabilities are powerful; plugin-enabled is not an authentication boundary for an untrusted LAN.
+19. **Path-keyed stale caches:** `Epub` hashes path and `BookMetadataCache::load` trusts cache version, not current book content. TXT validates source size/converter version. An externally replaced EPUB, or same-size text edit, can retain stale content/layout unless caches are cleared. Firmware upload/WebDAV paths do invalidate some caches; verify every mutation path independently.
+20. **Replace durability:** `ProgressFile` and `Section::commitBuildFile` remove then rename. The narrow power-loss interval can lose the canonical previous file. Sections are rebuildable; progress/user-data expectations need separate recovery tests. Do not call this fully atomic persistence.
+21. **OOM handling gaps:** `HalStorage` allocates file implementation wrappers with ordinary make_unique; `renderBook` creates a Section with ordinary new; other strings/STL containers can allocate under `-fno-exceptions`. First-object nothrow helpers do not cover internal constructor/container allocations. Measure pressure and trace failures; no new crash was triggered here.
+22. **Runtime task/resource inventory:** capture scheduler tasks, core affinity, priorities, stack high-water marks, heap by capability/largest block and mutex wait times during reader/font/AP/BLE/TLS transitions. Static source task declarations in [07](07_MEMORY_AND_TASKS.md) are not a measured exhaustive runtime list.
+23. **SD read concurrency and shared handle transactions:** HAL serializes individual operations and destruction, not arbitrary seek/read/modify/write sequences. New workers must own handles and avoid filesystem access during raw USB-host ownership (`HalStorage`, `SDCardManager::detachFilesystemForRawAccess`). WS397 currently has no explicit MSC flag.
+24. **Port menu-sleep request threading:** `menuSleepRequested` is an ordinary bool. Current reader-menu callback/main-loop flow should be kept on the application task; a future worker/ISR must not write it unsynchronized (`HalPowerManager.h`, `EpubReaderActivity::onReaderMenuConfirm`).
+
+## Source/document discrepancies observed
+
+25. `FirmwareFlasher.h` says OTA downloads to SD and uses that flasher; actual `OtaUpdater::installUpdate` streams directly to `esp_ota_*`. This is a confirmed documentation mismatch, not proof the direct path is wrong.
+26. `CrossPointWebServer::begin` explicitly avoids serving-task WDT subscription, while relay commentary claims it is subscribed. Conditional watchdog resets do not create a subscription.
+27. Stock SDK WS profile comments describe BOOT Back/power/wake and PWR unlocated/fixed4s. Our `Ws397Board::configure/pollPowerKey/sleepWithStickWake` supersedes that input/wake policy and logs actual timing. Keep this distinction when updating the SDK.
+28. `ports/ws397/README.md` says web fonts accepts cpfont only. `handleFontUploadData` explicitly accepts valid vector filenames when PSRAM is present. Full browser upload UI and final validation still need review; the code branch exists.
+29. Earlier port instructions say copy to FAT32; the previously prepared card was exFAT. No card reformat was performed. Check on-device mount rather than treating the documentation recommendation as measured filesystem type.
+30. `CssParser.h` introductory unsupported-selector comment broadly excludes pseudo-elements, yet `resolveStyle`/`hasFirstLetterRules` explicitly support first-letter handling. Use implementation/tests to define the actual subset.
+31. A main-file stack comment describes rendering on loop; `ActivityManager::begin/renderTaskLoop` creates a separate renderer. Use actual task creation as evidence.
+32. `ReaderRenderSpec`'s broad "every field" cache contract should be distinguished from its separate clipping signature. Section header comparisons and clipping identity are not the same thing.
+
+## Tests/tooling gaps
+
+33. `test/ws397/Ws397ButtonStateTest.cpp` is a standalone test recorded in `VALIDATION.md`, not a root CMake subdirectory. CI's board matrix does not include ws397 (`test/CMakeLists.txt`, `.github/workflows/ci.yml`). Existing success logs are historical, not a fresh all-repository test result.
+34. Most tests/stubs/fixtures, release scripts, framework-patching scripts, docs/screenshots, binary font/trie tables and third-party implementation bodies were only inventoried or partially inspected. Their full path list is in [09](09_GLOSSARY_AND_INDEX.md). Host fixtures do not validate electrical timing, SD failure durability, audio DMA or modem current.
+35. No build, formatter, test binary, flash, serial session, network request or card mutation was performed for this documentation audit. The verification was source inspection, git comparisons, inventory extraction and document consistency/path checks only.

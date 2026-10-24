@@ -1,0 +1,29 @@
+name: mindink-pi
+services:
+  mindink:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    image: mindink-pi:local
+    user: "${MINDINK_UID:-10001}:${MINDINK_GID:-10001}"
+    platform: linux/arm64
+    command: ["python", "-m", "mindink.appliance"]
+    restart: unless-stopped
+    environment:
+      MINDINK_DATA_DIR: /data
+    ports:
+      - "8080:8080"
+      - "8000:8000"
+    volumes:
+      - ../data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    stop_grace_period: 75s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

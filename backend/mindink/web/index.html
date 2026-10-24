@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="uk">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MindInk · Налаштування</title><link rel="stylesheet" href="/ui/style.css"><script defer src="/ui/app.js"></script></head>
+<body>
+<header><a href="/" class="brand"><span class="mark">m.</span> MindInk</a><span class="pi">ВАШ ДРУГИЙ МОЗОК · RASPBERRY PI</span></header>
+<main>
+<section id="login" class="card login">
+<p class="eyebrow">ВАШ ПРИВАТНИЙ ПРОСТІР</p><h1>Думки, які<br>залишаються.</h1><p class="muted">Керуйте нотатками й підключенням до Gemini на своєму Raspberry Pi.</p>
+<form id="login-form"><label for="admin-key">Код керування</label><input id="admin-key" type="password" autocomplete="current-password" required placeholder="Код, показаний після встановлення"><button type="submit">Увійти <span>↗</span></button></form>
+<p class="hint">Відкрийте персональне посилання з інсталятора або вставте код доступу.</p>
+</section>
+<div id="dashboard" hidden>
+<div class="intro"><div><p class="eyebrow">ПАНЕЛЬ КЕРУВАННЯ</p><h1>Місце для ваших думок.</h1><p class="muted">Налаштуйте один раз. Далі MindInk працює у фоні.</p></div><button id="logout" class="quiet">Вийти</button></div>
+<div class="statusbar"><span id="status-dot" class="dot"></span><strong id="status-text">Перевіряємо стан…</strong><span id="queue-text" class="muted"></span><button id="retry-failed" class="quiet" hidden>Повторити невдалі</button><button id="refresh" class="quiet">Оновити ↻</button></div>
+<div class="columns">
+<section class="card"><p class="eyebrow">01 / ПІДКЛЮЧЕННЯ</p><h2>Налаштування</h2><form id="settings-form">
+<label for="gemini-key">Ключ Gemini</label><div class="input-row"><input id="gemini-key" type="password" autocomplete="off" placeholder="Вставте ключ із Google AI Studio"><button id="show-key" class="quiet" type="button" aria-label="Показати або приховати ключ">Показати</button></div><p id="key-hint" class="hint">Отримайте ключ у <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio ↗</a>.</p>
+<label for="vault-folder">Папка нотаток</label><input id="vault-folder" autocomplete="off" placeholder="Наприклад: Особисте"><p class="hint">Необов'язково. Порожнє поле — основна папка. Зміна папки не переносить попередні нотатки.</p>
+<details><summary>Додаткові налаштування</summary><label for="gemini-model">Модель Gemini</label><input id="gemini-model" value="gemini-2.5-flash"><label for="embedding-model">Модель пошуку</label><input id="embedding-model" value="gemini-embedding-001"><label for="distance">Поріг пошуку (0–2)</label><input id="distance" type="number" min="0" max="2" step="0.01" value="0.45"></details>
+<div class="actions"><button type="submit">Зберегти й запустити ↗</button><button id="check" class="secondary" type="button">Перевірити Gemini</button></div>
+</form><p id="settings-result" class="result" role="status" aria-live="polite"></p></section>
+<div>
+<section class="card"><p class="eyebrow">02 / СПРОБУЙТЕ</p><h2>Перша нотатка</h2><p class="muted">Завантажте голосовий WAV: 16 kHz, 16 bit, mono, до 30 секунд.</p><form id="note-form"><label for="audio">Голосовий запис</label><input id="audio" type="file" accept=".wav,audio/wav" required><button type="submit">Зберегти нотатку ↗</button></form><p id="note-result" class="result" role="status" aria-live="polite"></p>
+<form id="query-form"><label for="question">Запитайте у своїх нотаток</label><textarea id="question" rows="2" maxlength="4000" required placeholder="Що я хотів запам'ятати?"></textarea><button class="secondary" type="submit">Знайти відповідь ↗</button></form><p id="query-result" class="result answer" role="status" aria-live="polite"></p></section>
+<section class="card compact"><p class="eyebrow">03 / ВАШІ ДАНІ</p><h2>Усе на вашому Pi.</h2><p class="muted">Нотатки зберігаються як Markdown. Голос і фрагменти нотаток надсилаються Gemini для обробки.</p><p id="vault-path" class="hint path"></p><button id="device-key" class="quiet">Показати ключ для пристрою ↗</button><output id="device-key-value" class="secret" hidden></output><p class="hint">Цей ключ знадобиться для e-ink пристрою. Він відрізняється від ключа Gemini й коду керування.</p></section>
+</div></div>
+<footer>MindInk працює автоматично після перезавантаження Pi. Цю сторінку можна закрити.</footer>
+</div>
+<p id="global-error" class="error" role="alert" aria-live="assertive"></p>
+</main></body></html>
