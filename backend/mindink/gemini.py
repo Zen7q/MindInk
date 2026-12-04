@@ -1,8 +1,10 @@
 import asyncio
 import json
+import time
 
 from google import genai
 from google.genai import types
+from loguru import logger
 
 from .config import Settings
 from .models import Answer, AudioNote, NotePlan
@@ -13,7 +15,17 @@ class Gemini:
         self.settings = settings
         self.client = genai.Client(
             api_key=settings.gemini_api_key.get_secret_value(),
-            http_options=types.HttpOptions(timeout=int(settings.request_timeout * 1000)),
+            http_options=types.HttpOptions(
+                timeout=int(settings.request_timeout * 1000),
+                retry_options=types.HttpRetryOptions(
+                    attempts=3,
+                    initial_delay=1,
+                    max_delay=2,
+                    exp_base=2,
+                    jitter=0.5,
+                    http_status_codes=[500, 502, 503, 504],
+                ),
+            ),
         )
 
     async def generate(self, system: str, contents, schema=None):
@@ -31,12 +43,16 @@ class Gemini:
             # additional_properties, which the GenerateContent endpoint rejects.
             response_json_schema=response_schema,
         )
+        started = time.monotonic()
         async with asyncio.timeout(self.settings.request_timeout):
             result = await self.client.aio.models.generate_content(
                 model=self.settings.gemini_model,
                 contents=contents,
                 config=config,
             )
+        logger.info(
+            "Gemini generation completed in {}ms", round((time.monotonic() - started) * 1000)
+        )
         if not result.text or not result.text.strip():
             raise ValueError("Empty Gemini response")
         return schema.model_validate_json(result.text) if schema else result.text.strip()

@@ -279,3 +279,29 @@ Embedding failures retry separately and do not revert the saved result. Search
 becomes aware of the note after indexing. Back up the queue database before
 updating the Pi; its initialization adds the indexing table without removing jobs.
 No external API response or firmware SD format changes are needed.
+
+### Transient Gemini latency (2026-12-04)
+
+The deployed queue recorded two ServerError deferrals on each of two new jobs.
+One note took about 101 seconds from server acceptance to Markdown save; this
+measurement excludes upload and device result retrieval. The durable queue's
+30/60-second retry gaps contributed to that delay. It does not establish a
+constant Gemini generation time or a modem upload measurement.
+
+The existing SDK now retries transient HTTP 500/502/503/504 and transport errors
+within the same request, at most three attempts with delays capped at two seconds.
+The existing total request deadline still covers all attempts and sleeps. HTTP
+401 and 429 retain durable queue handling, avoiding rapid authentication/quota
+retries. Persistent errors still use the durable queue's exponential backoff.
+Generation duration and sanitized HTTP error codes are logged without note text
+or credentials. Real latency after this change still needs measurement.
+
+Live audio is a separate transport change. Current capture is 16 kHz, 16-bit mono
+PCM (32,000 bytes/s); a 115,200-baud 8N1 UART has a theoretical payload ceiling of
+11,520 bytes/s before command/pacing overhead. The present HTTPPOSTFILE path
+stages a complete request before transmission. True streaming therefore needs
+higher verified UART throughput or audio compression plus an incremental TLS
+transport, a bounded capture-to-network buffer, and local WAV fallback on loss.
+Gemini Live uses a stateful WebSocket connection; merely sending partial WAV files
+to the existing batch endpoint does not enable Live processing.
+Reference: https://aistudio.google.com/docs/live-api

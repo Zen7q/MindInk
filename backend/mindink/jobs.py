@@ -303,7 +303,12 @@ class Processor:
                     error=type(exc).__name__,
                 )
                 # Never log transcript, audio, request bodies, tokens, or exception messages.
-                logger.warning("Job {} deferred ({})", key, type(exc).__name__)
+                logger.warning(
+                    "Job {} deferred ({}; HTTP {})",
+                    key,
+                    type(exc).__name__,
+                    exc.code if isinstance(getattr(exc, "code", None), int) else "unknown",
+                )
                 return None
 
     async def index_pending(self):
