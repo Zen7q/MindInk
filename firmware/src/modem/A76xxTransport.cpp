@@ -61,7 +61,7 @@ class AtSession {
           line[used++] = c;
         }
       }
-      delay(5);
+      delay(baudRate >= 460800 ? 1 : 5);
     }
     return false;
   }
@@ -83,22 +83,44 @@ class AtSession {
     }
     return ok;
   }
-  bool findBaud() {
-    for (unsigned baud : {115200u, 9600u, 57600u, 38400u}) {
+  bool findBaud(unsigned preferred = 115200) {
+    const unsigned rates[] = {preferred, 115200, 921600, 9600, 57600, 38400};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
+      bool duplicate = false;
+      for (size_t j = 0; j < i; ++j) duplicate = duplicate || rates[j] == rates[i];
+      if (duplicate) continue;
       if (cancel.load()) break;
       uart.end();
-      uart.begin(baud, SERIAL_8N1, MODEM_RX, MODEM_TX);
-      baudRate = baud;
+      uart.begin(rates[i], SERIAL_8N1, MODEM_RX, MODEM_TX);
+      baudRate = rates[i];
       if (command("AT", "OK", 1500)) return true;
     }
     return false;
+  }
+  bool preferFastBaud() {
+    if (baudRate == 921600) return true;
+    const unsigned previous = baudRate;
+    const bool accepted = command("AT+IPR=921600", "OK", 9000);
+    if (!accepted && terminalSeen) return !cancel.load();  // Explicit rejection leaves the old rate intact.
+    if (cancel.load()) return false;
+    uart.end();
+    uart.begin(921600, SERIAL_8N1, MODEM_RX, MODEM_TX);
+    baudRate = 921600;
+    if (command("AT", "OK", 1500)) {
+      LOG_INF("MODEM", "UART verified baud=%u", baudRate);
+      return true;
+    }
+    // IPR is temporary (AT manual 10.2.3); restore before sending any binary frame.
+    command("AT+IPR=" + String(previous), "OK", 9000, true);
+    return findBaud(previous);
   }
 
   bool uploadFile(const String& command, HalFile& file) {
     if (cancel.load()) return false;
     const size_t length = file.size();
     const uint64_t wireMs = (uint64_t(length) * 10000 + baudRate - 1) / baudRate;
-    const uint64_t pacingMs = ((uint64_t(length) + 255) / 256) * 20;
+    const unsigned pacingDelay = baudRate >= 460800 ? 1 : 20;
+    const uint64_t pacingMs = ((uint64_t(length) + 255) / 256) * pacingDelay;
     if (!length || wireMs + pacingMs + 10000 > 420000) {
       LOG_ERR("MODEM", "Frame exceeds UART budget: baud=%u bytes=%u", baudRate, unsigned(length));
       return false;
@@ -128,8 +150,9 @@ class AtSession {
       const size_t written = uart.write(data, count);
       sent += written;
       if (written != count) break;
-      delay(20);
+      delay(pacingDelay);
     }
+    LOG_INF("MODEM", "UART payload bytes=%u elapsed_ms=%u baud=%u", unsigned(sent), millis() - start, baudRate);
     if (sent == length) {
       const bool acknowledged = wait("OK", 120000, true);
       dataMode = !terminalSeen;
@@ -181,7 +204,8 @@ void ModemTransport::checkSignal(std::atomic<bool>& cancel) {
   AtSession at(cancel);
   CellularSignal signal = CellularSignal::Unavailable;
   LOG_INF("MODEM", "Checking SIM and LTE registration");
-  if (at.findBaud() && at.command("ATE0", "OK", 1500)) {
+  if (at.findBaud(sessionBaud) && at.preferFastBaud() && at.command("ATE0", "OK", 1500)) {
+    sessionBaud = at.baudRate;
     at.sim = false;
     if (!at.command("AT+CPIN?", "OK", STATUS_TIMEOUT_MS) || !at.sim) {
       if (at.simBlocked) signal = CellularSignal::Empty;
@@ -268,7 +292,7 @@ NetReply ModemTransport::requestOnce(const VoiceConfig& config, const String& pa
           at.uart.begin(sessionBaud, SERIAL_8N1, MODEM_RX, MODEM_TX);
           ok = at.command("AT", "OK", 1500);
         } else
-          ok = at.findBaud();
+          ok = at.findBaud(sessionBaud) && at.preferFastBaud();
         state = State::Echo;
         break;
       case State::Echo:
@@ -341,7 +365,7 @@ NetReply ModemTransport::requestOnce(const VoiceConfig& config, const String& pa
         // Avoid undocumented backslash escapes in HTTPPARA USERDATA.
         String headers = String(poll ? "GET " : "POST ") + target + " HTTP/1.1\r\nHost: " + host +
                          "\r\nUser-Agent: MindInk/1.0\r\nX-API-Key: " + config.apiKey + "\r\nIdempotency-Key: " + id +
-                         "\r\nPrefer: respond-async\r\nConnection: close\r\n";
+                         "\r\nConnection: close\r\n";
         if (!poll)
           headers +=
               "Content-Type: multipart/form-data; boundary=MindOSBoundary\r\nContent-Length: " + String(bodyLength) +
@@ -402,7 +426,7 @@ NetReply ModemTransport::requestOnce(const VoiceConfig& config, const String& pa
           if (at.uart.available())
             result.body += char(at.uart.read());
           else
-            delay(5);
+            delay(at.baudRate >= 460800 ? 1 : 5);
         }
         ok = ok && result.body.length() == size_t(length) && at.wait("+HTTPREAD: 0", RESPONSE_TIMEOUT_MS);
         state = State::Stop;

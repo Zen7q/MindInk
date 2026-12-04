@@ -287,3 +287,33 @@ retry/deletion, CA/APN/host/expiry invalidation, bounded GET recovery and previo
 UART cancellation/quarantine cases. TODO(verify): repeated real LTE recordings,
 network loss/recovery, idle/sleep cleanup and Ukrainian transcription quality.
 Measure device-to-visible-note latency before claiming a numerical speed gain.
+
+### Fast short-note path and microphone audit (2026-12-04)
+
+The modem tries temporary UART 921600 using AT+IPR (manual 10.2.3), verifies AT
+at that rate before payload, and restores/discovers the old rate on handshake
+failure. Explicit rejection retains the old speed. IPR is not persisted; IPREX
+is never used. Discovery includes the cached rate, 115200 and 921600, so ESP and
+modem restarts can recover independently. Fast UART uses one-millisecond receive
+and per-256-byte upload pacing; slower rates keep the previous pacing. The same
+pacing enters the bounded frame budget. No new task, pin or receive buffer is added.
+UART payload duration/rate and capture gain/ADC volume are logged without content.
+Real fast-link reliability still requires device verification.
+
+Modem POST no longer forces an asynchronous response. The existing bounded
+foreground window may return a ready note directly; queued work still falls back
+to the durable queue/polling path. Waiting callers recheck retry schedules under
+the processor lock, avoiding a stale caller bypassing a newly deferred job.
+With inline=1, ready short bodies may share the display response. Inline content
+is capped at 4096 UTF-8 bytes and 8192 serialized JSON bytes. Larger notes or older
+servers retain chunk retrieval. The device validates the expected byte length,
+writes text through .body.part, and removes the inline field before caching result
+metadata. Existing .body/.result formats and old clients remain compatible.
+
+One user-spoken 8.448-second WAV had peak -27.56 dBFS, RMS -47.49 dBFS, no samples
+near full scale, and negligible DC. The supplied Ukrainian test phrase was
+transcribed correctly. This sample establishes low level, not a defective mic or
+the cause of every reported recognition error. Gain remains unchanged pending
+further samples; no clipping/quality fix is claimed. Temporary one-shot server
+capture was disabled after collecting the sample. Private audio is not committed.
+The host-only scripts/audio_audit.py reports numeric levels for further diagnosis.

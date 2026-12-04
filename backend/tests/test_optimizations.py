@@ -112,3 +112,90 @@ async def test_worker_wakes_without_waiting_for_retry_interval(client, settings,
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+def test_inline_body_is_opt_in_and_preserves_chunk_fallback(client, wav, ai):
+    url = "/api/v1/voice-note?display=1&inline=1"
+    response = client.post(url, content=wav, headers={"Content-Type": "audio/wav"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["body_inline"] == ai.plan.markdown_body
+    key = result["job_id"]
+    assert "body_inline" not in client.get(f"/api/v1/jobs/{key}?display=1").json()["result"]
+    assert (
+        client.get(f"/api/v1/jobs/{key}?display=1&inline=1").json()["result"]["body_inline"]
+        == ai.plan.markdown_body
+    )
+    ai.plan.markdown_body = "Український текст. " * 500
+    long_note = client.post(url, content=wav, headers={"Content-Type": "audio/wav"}).json()
+    assert "body_inline" not in long_note
+    assert (
+        client.get(f"/api/v1/jobs/{long_note['job_id']}/body").json()["text"]
+        == ai.plan.markdown_body[:2048]
+    )
+
+
+def test_inline_projection_bounds_escaped_json():
+    from mindink.display import projection
+
+    result = dict(display_version=2, note_body="\x01" * 2000)
+    assert "body_inline" not in projection(result, inline=True)
+    result["note_body"] = "Коротка нотатка."
+    assert projection(result, inline=True)["body_inline"] == result["note_body"]
+
+
+def test_waiting_caller_respects_deferred_job_schedule(client, wav, ai):
+    processor = client.app.state.processor
+    key = processor.store.create("note", audio=wav, mime="audio/wav")
+    ai.fail = "audio_note"
+    assert client.portal.call(processor.process, key, True) is None
+    assert client.portal.call(processor.process, key, True) is None
+    assert ai.calls.count("audio_note") == 1
+    assert processor.store.get(key)["attempts"] == 1
+
+
+@pytest.mark.parametrize("upstream_fails", [False, True])
+def test_foreground_waits_for_active_worker_without_replaying(client, wav, ai, upstream_fails):
+    from uuid import uuid4
+
+    async def scenario():
+        processor = client.app.state.processor
+        identity = uuid4().hex
+        key = processor.store.create("note", audio=wav, mime="audio/wav", note_id=identity)
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = ai.audio_note
+
+        async def slow(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            return await original(*args, **kwargs)
+
+        ai.audio_note = slow
+        ai.fail = "audio_note" if upstream_fails else None
+        worker = asyncio.create_task(processor.process(key, respect_schedule=True))
+        await entered.wait()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=client.app),
+            base_url="http://test",
+            headers=dict(client.headers),
+        ) as http:
+            request = asyncio.create_task(
+                http.post(
+                    "/api/v1/voice-note?display=1&inline=1",
+                    content=wav,
+                    headers={"Content-Type": "audio/wav", "Idempotency-Key": identity},
+                )
+            )
+            try:
+                await asyncio.sleep(0.02)
+                assert not request.done()
+                release.set()
+                response = await request
+                await worker
+                assert response.status_code == (202 if upstream_fails else 200)
+                assert ai.calls.count("audio_note") == 1
+            finally:
+                release.set()
+                await asyncio.gather(request, worker, return_exceptions=True)
+
+    client.portal.call(scenario)

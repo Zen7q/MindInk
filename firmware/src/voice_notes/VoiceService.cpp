@@ -260,7 +260,8 @@ void VoiceService::capture() {
     if (!ok) publish(pathFor(id, ".failed"), "Audio/SD error; retained for inspection");
   }
   nextRetry = 0;
-  LOG_INF("VOICE", "Capture bytes=%u ok=%d stack_free=%u", bytes, ok, uxTaskGetStackHighWaterMark(nullptr));
+  LOG_INF("VOICE", "Capture bytes=%u ok=%d mic_gain=%u adc_volume=%u stack_free=%u", bytes, ok, config.gain,
+          config.adcVolume, uxTaskGetStackHighWaterMark(nullptr));
   captureFinished = true;
   ++changed;
 }
@@ -371,7 +372,8 @@ void VoiceService::network() {
       }
       const String job = completed ? String(cached["job_id"] | "") : String(accepted["job_id"] | "");
       if (polling && !validId(job)) continue;
-      const String path = polling ? "/api/v1/jobs/" + job + "?display=1" : "/api/v1/voice-note?display=1";
+      const String path =
+          polling ? "/api/v1/jobs/" + job + "?display=1&inline=1" : "/api/v1/voice-note?display=1&inline=1";
       if (!radio.acquireBackground()) break;
       attempted = true;
       snprintf(lastAttempt, sizeof(lastAttempt), "%s", id.c_str());
@@ -417,6 +419,16 @@ void VoiceService::network() {
         bodyReady = bodyReady && bool(text);
         unsigned position = 0, written = 0;
         const uint32_t started = millis();
+        if (bodyReady && detail["body_inline"].is<const char*>()) {
+          const char* value = detail["body_inline"].as<const char*>();
+          const size_t count = strlen(value);
+          bodyReady = count == expectedBytes && text.write(reinterpret_cast<const uint8_t*>(value), count) == count;
+          if (bodyReady) {
+            position = characters;
+            written = count;
+          }
+        }
+        detail.remove("body_inline");  // Full text belongs in .body, not the result metadata cache.
         JsonDocument part;
         for (unsigned chunk = 0;
              bodyReady && position < characters && chunk < 32 && !cancelNetwork.load() && millis() - started < 600000;

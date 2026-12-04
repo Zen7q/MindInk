@@ -1,5 +1,7 @@
 """Bounded UTF-8 device projection; full note bodies travel in separate chunks."""
 
+import json
+
 CHUNK_CHARS = 2048
 MAX_BODY_CHARS = 65536
 MAX_BODY_BYTES = 262144
@@ -20,14 +22,14 @@ def body_text(result: dict) -> str:
     return body
 
 
-def projection(result: dict, recorded_at: str = "") -> dict:
+def projection(result: dict, recorded_at: str = "", inline: bool = False) -> dict:
     ready = result.get("display_version", 1) >= 2
     body = body_text(result)
     fields = {
         key: result.get(key, "")
         for key in ("status", "type", "title", "folder", "category", "job_id")
     }
-    return dict(
+    projected = dict(
         fields,
         recorded_at=recorded_at,
         body_preview=body[:240],
@@ -35,6 +37,11 @@ def projection(result: dict, recorded_at: str = "") -> dict:
         body_bytes=len(body.encode("utf-8")) if ready else 0,
         display_version=3 if ready else 1,
     )
+    if inline and ready and len(body.encode("utf-8")) <= 4096:
+        candidate = {**projected, "body_inline": body}
+        if len(json.dumps(candidate, ensure_ascii=False).encode("utf-8")) <= 8192:
+            return candidate
+    return projected
 
 
 def chunk(result: dict, offset: int) -> dict:

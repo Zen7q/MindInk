@@ -9,7 +9,23 @@ int main() {
   VoiceConfig cfg;
   std::atomic<bool> cancel{false};
   cancellation = &cancel;
+  // Explicit IPR rejection keeps the original working baud.
+  {
+    AtSession at(cancel);
+    rejectFastBaud = true;
+    assert(at.findBaud() && at.preferFastBaud() && at.baudRate == 115200);
+    rejectFastBaud = false;
+  }
+  // Missing handshake after a temporary switch restores the old baud before payload.
+  {
+    AtSession at(cancel);
+    failFastHandshake = true;
+    assert(at.findBaud() && at.preferFastBaud() && at.baudRate == 115200 && modemBaud == 115200);
+    failFastHandshake = false;
+  }
   auto r = transport.request(cfg, "/api/v1/voice-note", id, "{}", false, cancel);
+  assert(modemBaud == 921600);
+  assert(requests.back().find("Prefer: respond-async") == std::string::npos);
   assert(r.status == 202 && r.body == "{\"status\":\"x\"}");
   assert(requests.size() == 1);
   const auto& request = requests.back();

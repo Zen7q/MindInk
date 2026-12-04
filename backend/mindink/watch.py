@@ -39,7 +39,7 @@ class Workers:
                 pending = await asyncio.to_thread(self.processor.store.pending)
                 if not pending:
                     break
-                await self.processor.process(pending[0])
+                await self.processor.process(pending[0], respect_schedule=True)
             try:
                 for key in await asyncio.to_thread(self.processor.store.pending_display):
                     await self.processor.enrich_display(key)

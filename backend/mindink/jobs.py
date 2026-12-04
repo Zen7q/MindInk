@@ -194,11 +194,13 @@ class Processor:
             asyncio.Lock()
         )  # One process/worker: bounded Gemini concurrency and replay safety.
 
-    async def process(self, key: str) -> dict | None:
+    async def process(self, key: str, respect_schedule: bool = False) -> dict | None:
         async with self.lock:
             job = await asyncio.to_thread(self.store.get, key)
             if job["status"] == "done":
                 return json.loads(job["result"])
+            if respect_schedule and (job["status"] != "pending" or job["next_at"] > time.time()):
+                return None  # Another caller may have already deferred this job while we waited.
             try:
                 metadata = json.loads(job["metadata"] or "{}")
                 transcript = job["transcript"] or job["text"]

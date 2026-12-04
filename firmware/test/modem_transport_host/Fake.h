@@ -80,6 +80,8 @@ inline FakeStorage Storage;
 inline std::atomic<bool>* cancellation = nullptr;
 inline bool cancelDuringData = false, cancelDuringRequest = false, omitPrompt = false;
 inline unsigned failedActions = 0;
+inline unsigned modemBaud = 115200;
+inline bool rejectFastBaud = false, failFastHandshake = false;
 inline bool simReady = true;
 inline size_t remaining = 0;
 inline std::string incoming, command, payload;
@@ -87,7 +89,8 @@ inline std::vector<std::string> commands, requests;
 inline void respond(const std::string& s) { incoming += s; }
 struct HardwareSerial {
   explicit HardwareSerial(int) {}
-  void begin(unsigned, int, int, int) {}
+  unsigned hostBaud = 115200;
+  void begin(unsigned baud, int, int, int) { hostBaud = baud; }
   void end() {}
   int available() { return !incoming.empty(); }
   int read() {
@@ -102,6 +105,17 @@ struct HardwareSerial {
     std::string c = command.substr(0, command.size() - 2);
     command.clear();
     commands.push_back(c);
+    if (hostBaud != modemBaud) return;
+    if (c == "AT" && hostBaud == 921600 && failFastHandshake) return;
+    if (c == "AT+IPR=921600" && rejectFastBaud) {
+      respond("\r\nERROR\r\n");
+      return;
+    }
+    if (c.rfind("AT+IPR=", 0) == 0) {
+      respond("\r\nOK\r\n");
+      modemBaud = std::stoul(c.substr(7));
+      return;
+    }
     if (c == "AT+CPIN?")
       respond(simReady ? "\r\n+CPIN: READY\r\nOK\r\n" : "\r\n+CPIN: SIM PIN\r\nOK\r\n");
     else if (c == "AT+CEREG?")

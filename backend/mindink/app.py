@@ -108,7 +108,11 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
         if previous["status"] == "done":
             result = json.loads(previous["result"])
             return (
-                JSONResponse(display_projection(result, previous["created"]))
+                JSONResponse(
+                    display_projection(
+                        result, previous["created"], request.query_params.get("inline") == "1"
+                    )
+                )
                 if request.query_params.get("display") == "1"
                 else result
             )
@@ -119,22 +123,25 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
         processor.wake.set()
         if request.headers.get("Prefer") == "respond-async":
             return JSONResponse({"status": "queued", "job_id": key}, status_code=202)
-        if not processor.lock.locked():
-            try:
-                async with asyncio.timeout(settings.foreground_timeout):
-                    result = await processor.process(key)
-            except TimeoutError:
-                pass  # Durable pending job survives cancellation; background worker resumes it.
+        try:
+            async with asyncio.timeout(settings.foreground_timeout):
+                result = await processor.process(key, respect_schedule=True)
+        except TimeoutError:
+            pass  # Durable pending job survives cancellation; background worker resumes it.
         if result is None:
             return JSONResponse({"status": "queued", "job_id": key}, status_code=202)
         return (
-            JSONResponse(display_projection(result, previous["created"]))
+            JSONResponse(
+                display_projection(
+                    result, previous["created"], request.query_params.get("inline") == "1"
+                )
+            )
             if request.query_params.get("display") == "1"
             else result
         )
 
     @app.get("/api/v1/jobs/{key}")
-    async def job_status(key: str, request: Request, display: bool = False):
+    async def job_status(key: str, request: Request, display: bool = False, inline: bool = False):
         try:
             UUID(key)
         except ValueError as exc:
@@ -145,7 +152,7 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
         result = json.loads(job["result"]) if job["result"] else None
         if display and result is not None:
             try:
-                result = display_projection(result, job["created"])
+                result = display_projection(result, job["created"], inline)
             except ValueError:
                 raise HTTPException(413, "Note exceeds device display bounds") from None
         return {
