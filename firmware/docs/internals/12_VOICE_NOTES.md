@@ -12,11 +12,11 @@ Zen7q/Mindink; no release existence or signing is claimed.
 
 UP/DOWN turn pages; short stick press is OK, 700ms stick press is Back.
 PWR starts microphone capture while held and release stops it. It never navigates.
-TG28 REG22[1] is cleared and read back at boot to disable its timed PWR cutoff;
-recording is refused if this cannot be verified. Charging, thermal and battery
+TG28 REG10[2] (16-second cutoff) and REG22[1] (OFFLEVEL) are cleared and
+read back at boot; recording is refused unless both readbacks succeed. Charging, thermal and battery
 protection settings are preserved. Both PWR edges come from TG28 REG49[1:0],
 not GPIO38 as a button. GPIO0 is never driven. Source: supplied schematic and
-Waveshare TG28 V1.0 datasheet. TODO(verify): hold beyond six seconds on USB/battery.
+Waveshare TG28 V1.0 datasheet. Menu shutdown uses REG10[0]. TODO(verify): hold PWR for 20–30 seconds on USB/battery.
 
 Normal inactivity/menu sleep paints a screensaver, flushes voice files, stops
 workers and Wi-Fi, then enters ESP deep sleep. The image remains visible. Wake
@@ -71,8 +71,8 @@ corrupt same-size cache files, image decoder limits and memory under TLS.
 
 ## Protocol and modem constraints
 
-Wi-Fi and modem implement `BackendTransport`. Configured primary is tried first,
-then the other transport, then the SD queue. Auto currently means Wi-Fi first.
+Wi-Fi and modem implement `BackendTransport`. Wi-Fi and Modem modes use only the selected transport. Auto tries Wi-Fi first,
+then modem, then retains the SD queue.
 `POST /api/v1/voice-note` is multipart `audio` plus JSON `metadata`, with
 `X-API-Key`, UUID `Idempotency-Key`, and `Prefer: respond-async`.
 202 means persisted server job; poll `GET /api/v1/jobs/{job_id}`. Same identity
@@ -81,28 +81,36 @@ resubmit a failed job with its original identity. The network response timeout
 is 15s versus backend default foreground budget 25s. Body transfer has a separate
 finite budget. The server supplies transcript, path, type, answer and sources.
 
-Question classification and book-context use are model decisions for Ukrainian,
-Polish and English; the device does not classify by keywords. Context is untrusted
-input. Only an explicit model context decision adds book/chapter/page source
-frontmatter. Existing path containment and no-overwrite rules remain active.
+Question classification uses speech intent. Category is the vault folder: Gemini
+compares speech with existing folders and creates one only if none fits. Book association is the automatic recording-time reader snapshot, never a
+category decision. Reading context remains untrusted data. A supplied snapshot
+adds book/author/chapter/page frontmatter to new notes; path containment and the
+no-overwrite rule remain active.
 
 All new GPIO constants live in `include/config.h`. Audio pins come from official
 Waveshare demo revision `9b12d40731a80213b927ee8a421cae4082952819` (cached in
-`hardware/reference/vendor`), not guessed numbers. No safe exposed modem UART
-pair is established with header UART43/44 reserved. Modem RX/TX/PWREN remain -1
-and MODEM_UART_LEVEL_VERIFIED=0; default firmware cannot turn on LTE. A revised,
-verified pin allocation and level measurement/shifter are required before enabling.
-VIN goes directly to LiPo, never 5V; SLEEP stays disconnected.
+`hardware/reference/vendor`). The WS397 header maps UART1 RX to GPIO43 and TX
+to GPIO44. PWREN remains unassigned. Shared builds leave the UART level gate
+off; the local assembly profile enables status polling and HTTPS uploads. See the
+[runbook](../../../MINDOS_RUN.md#cellular-signal-next-to-the-battery-ws397) for
+voltage and GPIO43 startup isolation requirements. VIN goes to LiPo, never 5V;
+SLEEP stays disconnected.
 
 The modem uses its built-in HTTPS stack with server CA verification and SNI,
 not PPP. SIMCom A76XX AT V1.06 and HTTP(S) application note V1.02 are retained in
 hardware/reference. HTTPDATA's 153600-byte limit cannot carry a 60s WAV; the driver
 uses CFTRANRX and HTTPPOSTFILE for a staged multipart file. UART chunks are paced
 because the module header lacks RTS/CTS. TODO(verify): actual A7672E firmware's
-CFTRANRX capacity, prompt/URC order, escaped USERDATA CRLF headers, HTTPPOSTFILE
-multipart behavior, CCERTDOWN/CA format, certificate clock, TLS failure cleanup,
+CFTRANRX capacity, prompt/URC order, HTTPPOSTFILE raw HTTP request behavior,
+CCERTDOWN/CA format, certificate clock, TLS failure cleanup,
 power-enable polarity and peak-current supply. Strict length-framed HTTPREAD
-never scans response bytes for OK. No real LTE success is claimed.
+never scans response bytes for OK. On 2026-11-25 the corrected app completed
+real HTTPS GET (200) and multipart POST (202) on the assembled device; SIM READY,
+RSSI 26–28 and CEREG=5 confirmed roaming. A 202 reply confirms durable server
+acceptance, not completed transcription or a saved note. Later the current note
+was confirmed saved in the vault and its completed result received over LTE.
+The Pi generation model was changed to gemini-3.5-flash-lite after real
+gemini-3.8-flash requests returned 429 RESOURCE_EXHAUSTED.
 
 ## New UI and settings
 
@@ -125,3 +133,157 @@ PWR release latency, repeated overlay holds, all four orientations, Ukrainian
 і/ї/є/ґ glyphs, list paging, result timeout and exact reader-page return,
 QR scanning from a real panel, and battery current in sleep/full shutdown.
 Future image sync over modem is intentionally not implemented.
+
+## External-power modem uploads and voice display (2026-11-25)
+
+The external-power profile supports uploads without driving PWREN. Each session
+ends stale HTTP state, replaces the CA certificate, removes its previous staged
+request and uses `HTTPPOSTFILE` with `send_header=0`. The staged file contains the
+HTTP request line, literal CRLF headers (including authentication, UUID,
+`Prefer: respond-async`, and user agent) and multipart body. GET job polls use
+the same raw-request mechanism. TLS still verifies the configured server CA.
+AT V1.06 sections 13.2.1, 16.2.8 and 19.2.2 define this protocol.
+
+After a binary prompt, cancellation completes the announced frame before cleanup
+and never posts the cancelled request. This can delay sleep until staging and its
+acknowledgement finish (420 s transfer plus 120 s acknowledgement budgets).
+Frame size is checked against detected baud and pacing before a binary prompt;
+unsupported size/speed combinations remain queued without entering data mode.
+A lost prompt or incomplete frame quarantines UART requests until both ESP and modem are power-cycled together; PWREN is physically unavailable. TODO(verify): recovery after ESP reset
+while the independently powered modem is receiving a frame. Do not reset the ESP
+mid-upload. Stage/command names and HTTP status are logged without credentials.
+
+WS397 themes hide the simulated physical-button footer and reclaim its height.
+Voice status uses the existing bitmap font at up to 3x scale, without another
+framebuffer. Pending recordings keep the result view awake for up to ten minutes,
+then show an honest timeout with retry actions; the audio remains queued. The
+configured result timer starts after a terminal response. Back still exits.
+Typed per-note state from VoiceService controls waiting and sleep. Completed
+notes reject Retry; questions are labelled as answers rather than saved notes.
+The optional poll audio handle is never flushed/closed when absent; the host
+shim checks this HAL contract after a live assertion exposed the missing guard.
+Results show category, title and full note body. Technical paths/UUIDs and the
+saved-confirmation label are hidden. Book metadata has its own panel/action. TODO(verify): final screen appearance, maximum recording length,
+all four display orientations, and repeated record/upload/sleep transitions.
+
+Host UART regression: `python3 firmware/test/modem_transport_host/run.py`.
+The harness compiles the production FSM with only transport-type/HAL test shims;
+it covers roaming, HTTP framing, repeat requests, cancellation during both CA and
+request frames, and lost-prompt quarantine. It does not emulate cellular or TLS.
+
+## Note cards and recording-time book association (2026-11-26)
+
+The list retains UiListActivity/FreeInkApp input and viewport ownership. Blank
+fixed-height rows publish the hit areas; firmware draws the matching rounded
+cards in that same screen build. Six visible-card cache slots are bounded by
+WS397's oriented screen; only a changed viewport or note revision reads SD.
+The detail uses the existing framebuffer, built-in fonts, and BMP cover cache.
+No per-screen task or second framebuffer is added. Estimated extra live strings:
+up to six preview bodies (200 Unicode scalars each), bounded title/category/book
+metadata, and a separate full-text PSRAM buffer of at most 262145 bytes. The checked
+allocation never falls back to internal RAM. JSON replies remain below 16 KiB.
+The parent list remains alive while a detail is pushed; runtime heap peaks need
+hardware measurement. Existing HAL readers and thumbnail generation own I/O.
+
+Category is Gemini's independent semantic field; book association is determined
+by a render-locked reader snapshot when recording starts. Local paths and precise
+text offset are stripped from wire metadata. The on-card snapshot is immutable.
+Opening a book replaces the activity stack, then overrides the normal saved
+position once, after load; this prevents reader exit from overwriting the jump.
+Missing or renamed files remain an explicit error. Existing legacy notes can
+show the captured title/page but cannot recover a missing local path by guessing.
+
+Legacy result enrichment updates only job JSON and the replaceable device result
+cache. It never rewrites saved vault notes. Active recording replies take priority
+over background upgrades. TODO(verify): all four orientations, long Cyrillic
+labels/body, no stale actions after record/back/delete, coverless books, missing
+files, return to chapter/page after font changes, and repeated recording/sleep.
+
+The device opts into `?display=1`: metadata plus a short preview, no duplicated
+transcript/full body. Semantic results use version 2; complete local device
+projection/caches use version 3. Legacy version 1 stays unsealed until its body is loaded and its category is
+derived from the existing saved folder, without moving or rewriting the note. `GET /api/v1/jobs/{id}/body?offset=N` returns at most 2048
+Unicode scalars (including JSON escaping, below 16 KiB). Up to 32 chunks cover
+65536 scalars/262144 UTF-8 bytes. The worker writes `.body.part`, checks character
+progress and byte totals, replaces `.body`, then commits metadata/removes WAV.
+A cancelled or failed transfer retains the audio/result and never claims Done.
+One bounded 60-second retry per chunk handles the existing API rate-limit window.
+Complete-body acquisition has a ten-minute scheduling budget plus an in-flight
+bounded transport call. Large-body line counts are cached; wrapping yields to
+FreeRTOS every 64 lines. The same renderer never needs another framebuffer.
+
+### Recording corrections (2026-11-26)
+
+WS397 bypasses the generic power-hold sleep action. The board HAL configures and
+reads back both held-PWR shutdown controls before recording; this is a register
+policy check, not a measured long-hold result. No pin changes.
+Menu shutdown and inactivity sleep remain; recording keeps the inactivity guard.
+Each immutable metadata file stores `record_order`, derived as max remaining
+sequence +1 at capture start. No extra persistent counter or task. This field
+is removed before upload. Legacy entries sort by server acceptance time when
+available, otherwise device timestamp/FAT time; unknown old order cannot be
+reconstructed. The device cache requests `recorded_at` once for older results
+and uses it for a missing RTC date. Server dates are UTC; RTC dates retain local
+time. Cards share one left inset, 170-pixel row pitch and separate date, category,
+title and preview baselines.
+
+TODO(verify): hold PWR for 20–30 seconds without reset, release ends one capture;
+newest note stays first after sleep/reboot; near-capacity SD start latency, all
+orientations, long titles/book badges and unavailable RTC.
+
+### Independent TG28 16-second cutoff
+
+TG28 V1.0 printed page 25 REG10[2] enables a separate PWRON 16-second shutdown.
+Clearing only OFFLEVEL (REG22[1]) does not disable that timer. `beginPowerKey()`
+now clears and reads back both bits before allowing capture through
+`voicePowerSafe()`. This remains a board-HAL policy; no new pins/tasks/settings.
+Read-modify-write preserves protection controls and menu soft-off REG10[0].
+Startup logs report `16s_enabled=0 offlevel_enabled=0 verified=1` on success.
+TODO(verify): hold/release PWR 20–30 seconds, battery-only and USB, menu power-off.
+
+### Return to Notes after capture (2026-12-03)
+
+The hold-to-record screen routes directly to the existing notes list once the
+capture task leaves Recording, including its short WAV-finalization state. The
+full-screen processing view is skipped for this flow; the existing worker keeps
+uploading in the background and the list refreshes on its normal revision signal.
+The list replaces the activity stack: a reader saves progress on exit, and Back
+from Notes returns Home. Book association was already captured at record start.
+Manually opening an unfinished card retains its existing detail/status view.
+Checked allocation failure keeps the old detail view rather than losing input.
+The destination keeps the existing busy-worker sleep guard and a ten-minute
+pending-result grace period for the capture flow. Manual sleep/Back remains
+available. No new tasks, protocol changes, or performance optimizations.
+TODO(verify): release after a normal/short recording, hard recording cap, capture
+failure, recording from reader/list/detail, About/Home return, and background LTE.
+
+### Note latency optimizations (2026-12-03)
+
+The newest active recording is selected first even after returning to the notes
+list. Uploads and polls reuse the modem's HTTP configuration and uploaded CA
+while work remains, with a ten-minute / forty-request bound. SIM readiness and
+network registration are still checked. This reuses modem setup, not a guaranteed
+persistent TCP/TLS socket. Certificate verification and SNI remain enabled.
+Changes to the host, APN, CA path or CA content force full setup. Failed reused
+GET polls have one cold retry; POST retries retain the existing idempotent queue.
+Ambiguous binary-transfer state remains quarantined until a physical power cycle.
+The worker owns the small session cache. HTTP cleanup acquires the existing
+background radio lease when idle, on config reload and before stopping. When a
+foreground screen owns the radio, cleanup waits until a later idle pass or the
+next worker's cold setup; no AT commands bypass ownership. No new task, GPIO
+allocation or SD format is added.
+
+The server wakes its durable queue immediately on submission and favors new
+recordings over retries. One Gemini call returns the transcript and note plan,
+including a category selected against existing folders. Saving the Markdown and
+committing the visible result precede embedding. A transactional SQLite outbox
+retries indexing after restart; indexing failure cannot demote a saved note.
+Semantic search may briefly omit a new note until indexing completes. Existing
+transcript/plan checkpoints remain readable. Reconciliation yields between files
+when foreground processing is busy. An in-flight API call is not preempted.
+
+Host checks cover one-call SDK serialization, queue wake/priority, durable index
+retry/deletion, CA/APN/host/expiry invalidation, bounded GET recovery and previous
+UART cancellation/quarantine cases. TODO(verify): repeated real LTE recordings,
+network loss/recovery, idle/sleep cleanup and Ukrainian transcription quality.
+Measure device-to-visible-note latency before claiming a numerical speed gain.

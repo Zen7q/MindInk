@@ -179,6 +179,8 @@ bool HalGPIO::wasAnyReleased() const {
 #endif
 }
 
+bool HalGPIO::isConfirmContactPressed() const { return inputMgr.isPressed(BTN_CONFIRM); }
+
 bool HalGPIO::rawInputActive() {
 #if FREEINK_DEVICE_WS397
   return digitalRead(4) == LOW || digitalRead(5) == LOW || digitalRead(6) == LOW;

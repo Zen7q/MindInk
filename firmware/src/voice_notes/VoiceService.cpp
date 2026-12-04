@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 
+#include "../modem/CellularSignal.h"
 #include "Strings.h"
 #include "TextWrap.h"
 #include "Transport.h"
@@ -87,7 +88,8 @@ std::vector<String> VoiceService::notes() {
   std::vector<String> result;
   auto folder = Storage.open("/mindink/notes");
   if (!folder) return result;
-  std::array<std::pair<uint32_t, String>, MAX_LOCAL_NOTES> entries;
+  std::array<std::pair<VoiceNoteOrder, String>, MAX_LOCAL_NOTES> entries;
+  JsonDocument metadata;
   size_t count = 0;
   for (unsigned i = 0; i < MAX_LOCAL_NOTES * 8; ++i) {
     auto file = folder.openNextFile();
@@ -96,13 +98,24 @@ std::vector<String> VoiceService::notes() {
     file.getName(name, sizeof(name));
     String n = name;
     if (n.endsWith(".json") && n.length() == 37 && validId(n.substring(0, 32))) {
-      entries[count++] = {file.modificationTime(), n.substring(0, 32)};
+      const String id = n.substring(0, 32);
+      const uint32_t modified = file.modificationTime();
+      if (!readJson(pathFor(id, ".json"), metadata)) metadata.clear();
+      const uint32_t sequence = metadata["record_order"] | 0u;
+      uint64_t recordedTime = 0;
+      if (!sequence) {
+        JsonDocument saved;
+        if (readJson(pathFor(id, ".result"), saved)) recordedTime = voiceNoteTimeKey(saved["recorded_at"] | "");
+        if (!recordedTime) recordedTime = voiceNoteTimeKey(metadata["timestamp"] | "");
+      }
+      entries[count++] = {VoiceNoteOrder{sequence, modified, recordedTime}, id};
     }
     file.close();
     if (count == MAX_LOCAL_NOTES) break;
   }
   folder.close();
-  std::sort(entries.begin(), entries.begin() + count, [](const auto& a, const auto& b) { return a.first > b.first; });
+  std::sort(entries.begin(), entries.begin() + count,
+            [](const auto& a, const auto& b) { return a.first.newerThan(b.first); });
   result.reserve(count);
   for (size_t i = 0; i < count; ++i) result.push_back(entries[i].second);
   return result;
@@ -115,10 +128,20 @@ bool VoiceService::beginRecord() {
     return false;
   }
   if (stopping.load() || !Storage.ready() || activityManager.requiresExclusiveStorageLoop()) return false;
-  if (notes().size() >= MAX_LOCAL_NOTES) {
-    LOG_ERR("VOICE", "Local note capacity reached");
-    return false;
+  uint32_t recordOrder = 0;
+  {
+    const auto existing = notes();
+    if (existing.size() >= MAX_LOCAL_NOTES) {
+      LOG_ERR("VOICE", "Local note capacity reached");
+      return false;
+    }
+    JsonDocument metadata;
+    for (const auto& id : existing) {
+      if (readJson(pathFor(id, ".json"), metadata))
+        recordOrder = std::max<uint32_t>(recordOrder, metadata["record_order"] | 0u);
+    }
   }
+  if (recordOrder == UINT32_MAX) return false;
   const auto battery = ws397::readBattery();
   LOG_INF("VOICE", "Power: battery=%u mV USB=%d threshold=%u", battery.millivolts, battery.externalPower,
           config.minimumMv);
@@ -126,7 +149,11 @@ bool VoiceService::beginRecord() {
     startError = text::LOW_BATTERY;
     return false;
   }
-  auto info = activityManager.getScreenshotInfo();
+  VoiceBook reading;
+  {
+    RenderLock lock;
+    reading = activityManager.voiceBookSnapshot();
+  }
   char id[33];
   snprintf(id, sizeof(id), "%08lx%08lx%08lx%08lx", static_cast<unsigned long>(esp_random()),
            static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()),
@@ -139,15 +166,19 @@ bool VoiceService::beginRecord() {
   char timestamp[40] = {};
   if (halClock.localTime(time)) strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%S%z", &time);
   meta["timestamp"] = timestamp;
-  if (info.readerType != ScreenshotInfo::ReaderType::None) {
+  meta["record_order"] = recordOrder + 1;
+  if (!reading.path.empty()) {
     auto book = meta["reading_context"].to<JsonObject>();
-    const auto title = activityManager.voiceBookTitle();
-    book["title"] = String(title.c_str()).substring(0, utf8PrefixBytes(title.c_str(), 200));
-    const auto author = activityManager.voiceBookAuthor();
-    book["author"] = String(author.c_str()).substring(0, utf8PrefixBytes(author.c_str(), 160));
-    book["chapter"] = String(info.spineIndex + 1);
-    book["page"] = info.currentPage;
-    book["progress"] = info.progressPercent;
+    book["title"] = String(reading.title.c_str()).substring(0, utf8PrefixBytes(reading.title.c_str(), 200));
+    book["author"] = String(reading.author.c_str()).substring(0, utf8PrefixBytes(reading.author.c_str(), 160));
+    book["chapter"] = String(reading.position.spineIndex + 1);
+    book["page"] = reading.page;
+    auto local = meta["local_book"].to<JsonObject>();
+    local["path"] = reading.path;
+    local["cover"] = reading.cover;
+    local["spine"] = reading.position.spineIndex;
+    local["page"] = reading.position.pageNumber;
+    if (reading.position.hasVisibleTextOffset) local["offset"] = reading.position.visibleTextOffset;
   }
   String serialized;
   serializeJson(meta, serialized);
@@ -243,8 +274,24 @@ void VoiceService::network() {
   auto config = configSnapshot();
   uint32_t configRead = configVersion.load();
   char lastAttempt[33] = {};
+  const auto checkModemIfIdle = [&]() {
+    if (!modem.signalCheckDue(millis()) || stopping.load() || state.load() == VoiceState::Recording ||
+        state.load() == VoiceState::Finalizing)
+      return;
+    cancelNetwork = false;
+    if (!radio.acquireBackground()) return;
+    if (!stopping.load() && state.load() != VoiceState::Recording && state.load() != VoiceState::Finalizing)
+      modem.checkSignal(cancelNetwork);
+    radio.releaseBackground();
+  };
+  const auto closeModemIfOwned = [&]() {
+    if (!radio.acquireBackground()) return;
+    modem.close(cancelNetwork);
+    radio.releaseBackground();
+  };
   while (!stopping.load()) {
     if (configRead != configVersion.load()) {
+      closeModemIfOwned();
       config = configSnapshot();
       configRead = configVersion.load();
     }
@@ -256,7 +303,8 @@ void VoiceService::network() {
       portEXIT_CRITICAL(&guard);
       const String id = localId;
       if (action == 1) {
-        for (const char* ext : {".wav", ".accepted", ".result", ".failed", ".json"})
+        for (const char* ext :
+             {".wav", ".accepted", ".result", ".failed", ".json", ".body", ".body.part", ".result.new"})
           Storage.remove(pathFor(id, ext).c_str());
       }
       if (action == 2) {
@@ -268,22 +316,47 @@ void VoiceService::network() {
     }
     if (state.load() == VoiceState::Recording || state.load() == VoiceState::Finalizing ||
         int32_t(millis() - nextRetry.load()) < 0 || config.baseUrl.isEmpty() || WiFi.getMode() != WIFI_MODE_NULL) {
+      checkModemIfIdle();
       delay(100);
       continue;
     }
     cancelNetwork = false;
     auto entries = notes();
     bool attempted = false;
-    const size_t start = nextVoiceQueueStart(entries, lastAttempt);
+    size_t start = nextVoiceQueueStart(entries, lastAttempt);
+    // A live recording waits for its own reply before background cache upgrades.
+    const String foreground = activeId();
+    if (!foreground.isEmpty() && !Storage.exists(pathFor(foreground, ".result").c_str()) &&
+        !Storage.exists(pathFor(foreground, ".failed").c_str())) {
+      for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i] == foreground) {
+          start = i;
+          break;
+        }
+    }
     for (size_t offset = 0; offset < entries.size(); ++offset) {
       const auto& id = entries[(start + offset) % entries.size()];
       if (cancelNetwork.load() || stopping.load()) break;
-      if (Storage.exists(pathFor(id, ".result").c_str()) || Storage.exists(pathFor(id, ".failed").c_str())) continue;
+      if (Storage.exists(pathFor(id, ".failed").c_str())) continue;
+      JsonDocument cached;
+      const bool completed = Storage.exists(pathFor(id, ".result").c_str());
+      if (completed) {
+        if (!readJson(pathFor(id, ".result"), cached)) continue;
+        auto text = Storage.open(pathFor(id, ".body").c_str());
+        if ((cached["display_version"] | 0) >= 3 && cached["recorded_at"].is<const char*>() && text &&
+            text.size() == (cached["body_bytes"] | 0u))
+          continue;
+      }
       std::string metadataBytes;
       if (!Storage.readFileToString("VOICE", pathFor(id, ".json").c_str(), 4096, metadataBytes)) continue;
-      const String metadata = metadataBytes.c_str();
+      JsonDocument wireMetadata;
+      if (deserializeJson(wireMetadata, metadataBytes)) continue;
+      wireMetadata.remove("record_order");
+      wireMetadata.remove("local_book");  // Device paths never leave the card.
+      String metadata;
+      serializeJson(wireMetadata, metadata);
       JsonDocument accepted;
-      bool polling = readJson(pathFor(id, ".accepted"), accepted);
+      bool polling = completed || readJson(pathFor(id, ".accepted"), accepted);
       if (!polling && !Storage.exists(pathFor(id, ".wav").c_str())) continue;
       // Recover an interrupted WAV from its committed file length before uploading it.
       if (!polling) {
@@ -296,8 +369,9 @@ void VoiceService::network() {
         file.flush();
         file.close();
       }
-      const String job = accepted["job_id"] | "";
-      const String path = polling ? "/api/v1/jobs/" + job : "/api/v1/voice-note";
+      const String job = completed ? String(cached["job_id"] | "") : String(accepted["job_id"] | "");
+      if (polling && !validId(job)) continue;
+      const String path = polling ? "/api/v1/jobs/" + job + "?display=1" : "/api/v1/voice-note?display=1";
       if (!radio.acquireBackground()) break;
       attempted = true;
       snprintf(lastAttempt, sizeof(lastAttempt), "%s", id.c_str());
@@ -306,12 +380,21 @@ void VoiceService::network() {
           config.transport == TransportKind::Modem ? static_cast<BackendTransport*>(&modem) : &wifi;
       BackendTransport* alternate =
           config.transport == TransportKind::Modem ? static_cast<BackendTransport*>(&wifi) : &modem;
-      auto result = primary->request(config, path, id, metadata, polling, cancelNetwork);
-      if (result.status <= 0 && !cancelNetwork.load())
-        result = alternate->request(config, path, id, metadata, polling, cancelNetwork);
-      networkBusy = false;
-      radio.releaseBackground();
-      if (cancelNetwork.load()) break;
+      BackendTransport* used = primary;
+      const auto request = [&](const String& target, bool get) {
+        auto reply = used->request(config, target, id, metadata, get, cancelNetwork);
+        if (config.transport == TransportKind::Auto && reply.status <= 0 && !cancelNetwork.load()) {
+          used = used == primary ? alternate : primary;
+          reply = used->request(config, target, id, metadata, get, cancelNetwork);
+        }
+        return reply;
+      };
+      auto result = request(path, polling);
+      if (cancelNetwork.load()) {
+        networkBusy = false;
+        radio.releaseBackground();
+        break;
+      }
       JsonDocument response;
       bool parsed = !deserializeJson(response, result.body);
       const String status = response["status"] | "";
@@ -320,18 +403,72 @@ void VoiceService::network() {
         failures = 0;
         nextRetry = millis() + 5000;
       } else if (result.status == 200 && parsed && (status == "done" || status == "saved" || status == "answered")) {
-        String body = result.body;
-        if (status == "done") {
-          body = "";
-          serializeJson(response["result"], body);
+        JsonObject detail = status == "done" ? response["result"].as<JsonObject>() : response.as<JsonObject>();
+        bool bodyReady = (detail["display_version"] | 0) >= 3 && detail["body_chars"].is<unsigned>() &&
+                         detail["body_bytes"].is<unsigned>();
+        const unsigned characters = detail["body_chars"] | 0u;
+        const unsigned expectedBytes = detail["body_bytes"] | 0u;
+        const String remoteJob = detail["job_id"] | "";
+        bodyReady = bodyReady && validId(remoteJob) && characters <= MAX_NOTE_BODY_CHARS &&
+                    expectedBytes <= MAX_NOTE_BODY_BYTES && expectedBytes >= characters &&
+                    expectedBytes <= characters * 4;
+        auto text =
+            bodyReady ? Storage.open(pathFor(id, ".body.part").c_str(), O_WRONLY | O_CREAT | O_TRUNC) : HalFile{};
+        bodyReady = bodyReady && bool(text);
+        unsigned position = 0, written = 0;
+        const uint32_t started = millis();
+        JsonDocument part;
+        for (unsigned chunk = 0;
+             bodyReady && position < characters && chunk < 32 && !cancelNetwork.load() && millis() - started < 600000;
+             ++chunk) {
+          const String target = "/api/v1/jobs/" + remoteJob + "/body?offset=" + String(position);
+          auto piece = request(target, true);
+          if (piece.status == 429) {
+            // The backend advertises a 60-second rate-limit window.
+            const uint32_t waitStart = millis();
+            while (millis() - waitStart < 60000 && !cancelNetwork.load()) delay(25);
+            if (!cancelNetwork.load()) piece = request(target, true);
+          }
+          bodyReady = piece.status == 200 && !deserializeJson(part, piece.body);
+          const char* value = part["text"] | "";
+          const unsigned next = part["next_offset"] | 0u;
+          const size_t count = strlen(value);
+          bodyReady = bodyReady && part["text"].is<const char*>() && part["next_offset"].is<unsigned>() &&
+                      next > position && next - position <= 2048 && next <= characters && count > 0 &&
+                      written + count <= expectedBytes;
+          if (bodyReady) {
+            bodyReady = text.write(reinterpret_cast<const uint8_t*>(value), count) == count;
+            written += count;
+            position = next;
+          }
         }
-        if (publish(pathFor(id, ".result"), body)) {
+        bodyReady = bodyReady && !cancelNetwork.load() && position == characters && written == expectedBytes;
+        if (text) {
+          text.flush();
+          text.close();
+        }
+        if (bodyReady) bodyReady = Storage.replaceFile(pathFor(id, ".body.part").c_str(), pathFor(id, ".body").c_str());
+        String body;
+        serializeJson(detail, body);
+        bool committed = false;
+        if (bodyReady && completed) {
+          const String temp = pathFor(id, ".result.new");
+          auto file = Storage.open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC);
+          if (file) {
+            const bool written = file.print(body) == body.length();
+            file.flush();
+            file.close();
+            committed = written && Storage.replaceFile(temp.c_str(), pathFor(id, ".result").c_str());
+          }
+        } else if (bodyReady)
+          committed = publish(pathFor(id, ".result"), body);
+        if (committed) {
           Storage.remove(pathFor(id, ".wav").c_str());
           update(id, VoiceState::Done);
           LOG_INF("VOICE", "Backend result saved on SD");
         }
         failures = 0;
-        nextRetry = millis() + 1000;
+        nextRetry = cancelNetwork.load() ? 0 : millis() + (committed ? 1000 : 15000);
       } else if (result.status == 200 && parsed && status == "pending") {
         nextRetry = millis() + 10000;
         update(id, VoiceState::Accepted);
@@ -346,11 +483,19 @@ void VoiceService::network() {
         nextRetry = millis() + std::min(600u, 5u << std::min(failures, 6u)) * 1000;
         update(id, VoiceState::Queued);
       }
+      networkBusy = false;
+      radio.releaseBackground();
+      if (cancelNetwork.load()) break;
       break;
     }
-    if (!attempted) nextRetry = millis() + 30000;
+    if (!attempted) {
+      closeModemIfOwned();
+      nextRetry = millis() + 30000;
+      checkModemIfIdle();
+    }
     delay(100);
   }
+  closeModemIfOwned();
   networkBusy = false;
   networkStopped = true;
 }
@@ -414,7 +559,12 @@ void VoiceService::tick(GfxRenderer& renderer, MappedInputManager& input) {
       }
     }
   }
-  if (revision != changed.load()) {
+  // The network task publishes one atomic snapshot, never draws the screen.
+  static auto displayedSignal = CellularSignal::Unavailable;
+  const auto signal = cellularSignal();
+  const bool refreshSignal = displayedSignal != signal && activityManager.isForegroundHomeShown();
+  displayedSignal = signal;
+  if (revision != changed.load() || refreshSignal) {
     revision = changed.load();
     activityManager.requestUpdate();
   }
@@ -459,6 +609,19 @@ bool VoiceService::prepareForSleep() {
   }
   return true;
 }
+VoiceState VoiceService::noteState(const String& id) {
+  if (id.isEmpty()) return VoiceState::Failed;
+  if (id == activeId()) {
+    const auto current = state.load();
+    if (current == VoiceState::Recording || current == VoiceState::Finalizing || current == VoiceState::Discarded)
+      return current;
+  }
+  if (Storage.exists(pathFor(id, ".result").c_str())) return VoiceState::Done;
+  if (Storage.exists(pathFor(id, ".failed").c_str())) return VoiceState::Failed;
+  if (Storage.exists(pathFor(id, ".accepted").c_str())) return VoiceState::Accepted;
+  if (Storage.exists(pathFor(id, ".wav").c_str())) return VoiceState::Queued;
+  return VoiceState::Idle;
+}
 String VoiceService::content(const String& id) {
   if (id.isEmpty()) return startError ? startError : text::AUDIO_ERROR;
   if (id == activeId()) {
@@ -483,39 +646,56 @@ String VoiceService::content(const String& id) {
   }
   JsonDocument doc;
   if (readJson(pathFor(id, ".result"), doc)) {
-    String out = doc["transcript"] | "";
-    out += "\n\n";
-    out += doc["saved_path"] | "";
-    String answer = doc["answer"] | "";
-    if (answer.length()) out += "\n\n" + answer;
-    for (JsonObject source : doc["sources"].as<JsonArray>()) {
-      out += "\n";
-      out += source["path"] | "";
-    }
-    return out;
+    const String rich =
+        String(doc["type"] | "note") == "question" ? String(doc["answer"] | "") : String(doc["note_body"] | "");
+    if (rich.length()) return rich;
+    const String preview = doc["body_preview"] | "";
+    return preview.length() ? preview : String(doc["transcript"] | "");
   }
   if (Storage.exists(pathFor(id, ".failed").c_str())) return text::FAILED_ACTIONS;
   if (Storage.exists(pathFor(id, ".accepted").c_str())) return text::ACCEPTED;
   return text::OFFLINE;
 }
-String VoiceService::summary(const String& id) {
+NoteCard VoiceService::noteCard(const String& id, bool preview) {
+  NoteCard card;
+  card.state = noteState(id);
+  if (id.isEmpty()) return card;
   JsonDocument metadata, result;
-  String out;
-  if (readJson(pathFor(id, ".json"), metadata)) out = metadata["timestamp"] | "";
-  if (out.length() > 19) out = out.substring(0, 19);
-  out.replace("T", " ");
-  out += " · ";
+  readJson(pathFor(id, ".json"), metadata);
+  card.timestamp = metadata["timestamp"] | "";
+  const auto context = metadata["reading_context"].as<JsonObject>();
+  card.book.title = context["title"] | "";
+  card.book.author = context["author"] | "";
+  card.book.page = context["page"] | 0;
+  const auto local = metadata["local_book"].as<JsonObject>();
+  card.book.path = local["path"] | "";
+  card.book.cover = local["cover"] | "";
+  if (!validVoiceBookPath(card.book.path)) card.book.path.clear();
+  if (!validVoiceBookPath(card.book.cover)) card.book.cover.clear();
+  card.book.position.spineIndex = local["spine"] | -1;
+  card.book.position.pageNumber = local["page"] | 0;
+  card.book.position.hasVisibleTextOffset = !local["offset"].isNull();
+  card.book.position.visibleTextOffset = local["offset"] | 0u;
   if (readJson(pathFor(id, ".result"), result)) {
-    out += (String(result["type"] | "note") == "question" ? text::ANSWERED : text::SENT);
-    out += " · ";
-    out += result["transcript"] | "";
-  } else if (Storage.exists(pathFor(id, ".failed").c_str()))
-    out += text::FAILED;
-  else if (Storage.exists(pathFor(id, ".accepted").c_str()))
-    out += text::ACCEPTED;
-  else
-    out += text::OFFLINE;
-  return out;
+    if (card.timestamp.isEmpty()) card.timestamp = result["recorded_at"] | "";
+    card.category = result["category"] | "";
+    card.title = result["title"] | "";
+    if (card.category.isEmpty()) card.category = text::NOTES;
+    card.body = String(result["type"] | "note") == "question" ? String(result["answer"] | "")
+                                                              : String(result["note_body"] | "");
+    if (card.body.isEmpty()) card.body = result["body_preview"] | "";
+    if (card.body.isEmpty()) card.body = result["transcript"] | "";
+  } else {
+    card.category = card.state == VoiceState::Failed ? text::FAILED : text::PROCESSING;
+    card.title = text::NOTES;
+    card.body = content(id);
+  }
+  if (card.timestamp.length() >= 16) {
+    card.timestamp = card.timestamp.substring(0, 16);
+    card.timestamp.replace("T", "  ");
+  }
+  if (preview && card.body.length() > 512) card.body = card.body.substring(0, utf8PrefixBytes(card.body.c_str(), 200));
+  return card;
 }
 bool VoiceService::remove(const String& id) {
   if (!validId(id) || requestedAction.load() || captureTask) return false;
@@ -523,14 +703,18 @@ bool VoiceService::remove(const String& id) {
   memcpy(actionId, id.c_str(), 33);
   portEXIT_CRITICAL(&guard);
   requestedAction = 1;
+  cancelNetwork = true;
   return true;
 }
-void VoiceService::retry(const String& id) {
-  if (!validId(id) || requestedAction.load() || captureTask) return;
+bool VoiceService::retry(const String& id) {
+  if (!validId(id) || requestedAction.load() || captureTask || Storage.exists(pathFor(id, ".result").c_str()))
+    return false;
   portENTER_CRITICAL(&guard);
   memcpy(actionId, id.c_str(), 33);
   portEXIT_CRITICAL(&guard);
   requestedAction = 2;
+  cancelNetwork = true;
+  return true;
 }
 }  // namespace mindos
 

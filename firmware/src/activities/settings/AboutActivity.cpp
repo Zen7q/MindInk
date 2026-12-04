@@ -177,7 +177,7 @@ void AboutActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, Rect{0, 0, width, 40}, mindos::text::ABOUT);
   const auto& logo = layout.logo;
   mindos::drawBrand(renderer, logo.x, logo.y, logo.width, logo.height);
-  renderer.drawCenteredText(SMALL_FONT_ID, layout.authorY, tr(STR_BY_BINIODEV));
+  renderer.drawCenteredText(SMALL_FONT_ID, layout.authorY, mindos::text::ABOUT_AUTHOR);
   char info[128];
   snprintf(info, sizeof(info), "MindOS %s", mindos::VERSION);
   renderer.drawCenteredText(UI_12_FONT_ID, layout.versionY, info, true, EpdFontFamily::BOLD);

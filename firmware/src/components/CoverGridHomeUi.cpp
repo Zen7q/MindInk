@@ -285,7 +285,7 @@ void CoverGridHomeUi::drawGrid(UiScreen& screen) {
 
 void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
 #if FREEINK_DEVICE_WS397
-  static constexpr const uint8_t* ICONS[] = {LibraryIcon, BlocksIcon, NotesIcon, Settings2Icon};
+  static constexpr const uint8_t* ICONS[] = {LibraryIcon, BlocksIcon, NotesIcon, Settings2Icon, BookIcon};
   constexpr int optionalSlot = 1;
 #else
   static constexpr const uint8_t* ICONS[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};

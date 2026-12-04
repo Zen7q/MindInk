@@ -1,6 +1,7 @@
 #if FREEINK_DEVICE_WS397
 #include <Memory.h>
 
+#include "activities/settings/AboutActivity.h"
 #include "voice_notes/Strings.h"
 #include "voice_notes/VoiceActivities.h"
 #endif
@@ -33,7 +34,7 @@
 
 int HomeActivity::getMenuItemCount() const {
 #if FREEINK_DEVICE_WS397
-  int count = 3;
+  int count = 4;
 #else
   int count = 4;
 #endif
@@ -337,6 +338,11 @@ void HomeActivity::loop() {
         hasPlugins ? onPluginsOpen() : onOpdsBrowserOpen();
         break;
 #if FREEINK_DEVICE_WS397
+      case HomeMenuItem::MINDOS_ABOUT: {
+        auto screen = makeUniqueNoThrow<AboutActivity>(renderer, mappedInput);
+        if (screen) activityManager.pushActivity(std::move(screen));
+        break;
+      }
       case HomeMenuItem::MINDOS_NOTES: {
         auto screen = makeUniqueNoThrow<mindos::NotesListActivity>(renderer, mappedInput);
         if (screen) activityManager.pushActivity(std::move(screen));
@@ -547,8 +553,9 @@ void HomeActivity::render(RenderLock&&) {
 
   // Build menu items dynamically
 #if FREEINK_DEVICE_WS397
-  std::vector<const char*> menuItems = {tr(STR_LIBRARY), mindos::text::NOTES, tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Library, Notes, Settings};
+  std::vector<const char*> menuItems = {tr(STR_LIBRARY), mindos::text::HOME_NOTES, tr(STR_SETTINGS_TITLE),
+                                        mindos::text::HOME_ABOUT};
+  std::vector<UIIcon> menuIcons = {Library, Notes, Settings, Book};
   constexpr int optionalSlot = 1;
 #else
   std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),

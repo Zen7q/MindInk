@@ -58,6 +58,10 @@ class HomeActivity final : public Activity {
     ++i;
 #endif
     if (item == HomeMenuItem::SETTINGS_MENU) return i;
+#if FREEINK_DEVICE_WS397
+    ++i;
+    if (item == HomeMenuItem::MINDOS_ABOUT) return i;
+#endif
     return 0;
   }
 
@@ -75,7 +79,10 @@ class HomeActivity final : public Activity {
 #if !FREEINK_DEVICE_WS397
     if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
 #endif
-    if (idx == i) return HomeMenuItem::SETTINGS_MENU;
+    if (idx == i++) return HomeMenuItem::SETTINGS_MENU;
+#if FREEINK_DEVICE_WS397
+    if (idx == i) return HomeMenuItem::MINDOS_ABOUT;
+#endif
     return HomeMenuItem::NONE;
   }
   void onRecentBookSelected(const std::string& path);

@@ -489,3 +489,142 @@ transient cursor and existing retry timing. Owner requested autonomous repair
 of delivery; the CA/config change preserves all credentials and strict TLS.
 Further HTTPS/large-library stress and completed AI results remain separate
 physical/server verification items.
+
+
+## Boot SD recovery — 2026-11-05
+
+Requirement: recover after powering the assembled WS397 without its TF card;
+insert the card later without formatting or re-flashing for every failed mount.
+Production WS397 isolates failed startup from normal application/service work,
+draws a recovery message once and retries the existing storage HAL about every
+five seconds. A successful mount is shut down cleanly, then one restart runs the
+existing complete setup. Self-test keeps its no-card diagnostics.
+
+Recovery can sleep: hold centre/OK for two seconds and release, then press centre
+again to wake and retry. Only the contact level from the debounced SDK input is
+used; the WS397 gesture classifier deliberately masks centre from held state.
+A release after a blocking mount cannot alone arm sleep: a pressed sample must
+have been observed at or beyond the hold threshold. Normal input mapping is
+unchanged. No GPIO assignments, storage formats or persisted state were added.
+The helper owns 12 bytes on the tested host ABI and no dynamic allocation.
+While polling without a card the device remains awake, consuming battery; manual
+sleep pauses detection. Hardware current remains TODO(verify).
+
+Four independent review axes completed against initial candidate
+`c461f9cde687f378d37d97e9dcf92fc69ce3b982730967435e6d958051c867f1`.
+The final targeted round covered sleep and i18n fixes against
+`788789def593487eaaf0d3593707ece3dd1dcc28d6618ca54531339a860d1eea`.
+After that round, the two verified integration findings were fixed as directed:
+read the SDK contact through the GPIO HAL, and arm only on an observed long hold.
+Main-agent source inspection plus an actual-accessor sanitizer harness verifies
+both fixes; no third review round was run. New strings use English YAML keys and
+tr(); generated i18n outputs remain ignored. The user requested preparation and
+USB flashing; the runtime battery tradeoff and manual sleep escape are documented.
+
+Checks: repository clang-format wrapper and diff whitespace check passed;
+SdBootRecovery CTest passed with ASAN/UBSAN for pacing, delayed polling, wrap,
+short taps, blocked-mount release and hold/release. The separate integration
+harness compiles the actual HAL accessor, demonstrates gesture masking and
+checks correct sleep detection. Logs: `logs/sd-recovery-tests.log` and
+`logs/sd-recovery-contact-regression.log`.
+Final PlatformIO builds both passed: ws397 RAM 88,852 bytes, flash 4,804,895 bytes;
+ws397-selftest RAM 88,244 bytes, flash 4,621,411 bytes. Build log:
+`logs/sd-recovery-build.log`. Private bench artifacts and checksums are in
+`dist/mindos-sd-recovery/`.
+
+The initial upload attempt did not write flash because the old firmware slept
+before PlatformIO reached the port. A direct application-only upload is used on
+the matched board to avoid that pre-upload delay and preserve NVS/partitions.
+TODO(verify): USB upload completion, startup, missing/invalid card insertion,
+hold/release sleep, wake, watchdog behavior, text fit and current on the real board.
+
+
+## Cellular signal indicator — 2026-11-12
+
+WS397 header and reader status show four outline/filled bars next to the
+battery, or X without a valid sample. Home refreshes on a signal change;
+reader and other headers update on natural paint. The existing network worker
+and radio lease own bounded AT/CPIN/CSQ/CEREG checks. A fresh registration query
+follows RSSI. No render-time UART, new task, or periodic modem power-on.
+
+The supplied wiring PDF leaves PWREN open. Externally powered hardware supports
+status only; HTTP upload still needs a controlled rail for data-mode recovery.
+Waveshare schematic page 1 maps RX TP4 to GP43 and TX TP5 to GP44, unlike the
+GPIO labels in the supplied PDF. UART levels at 4GRX and the actual header wires
+remain TODO(verify). The flashed build intentionally keeps modem pins
+unassigned and the electrical verification flag off; X is expected.
+
+Four independent reviews covered the initial candidate
+`5fb3da8ad68ec558f005a8ad55a81d87d8f284481e067d459ade277f3338f1a0`
+and targeted follow-up candidate
+`ecf57970fae25dfb63e6a1dd1b3a34dea8334d9b19f41b9d7204ca693b16cb20`.
+Main-agent final correction distinguishes a bare CPIN OK from a known blocked
+SIM, with a fake-UART regression. No third round. Tests: ASAN/UBSAN modem
+parser/mapping and actual status probe with fake UART, FreeInkUI host suite
+295969 checks, formatting wrapper and git diff whitespace check. Logs:
+`logs/signal-modem-probe.log`, `logs/signal-ui-host.log`, `logs/signal-build.log`.
+
+Both builds passed: ws397 88,852 B static RAM / 4,805,851 B flash, self-test
+88,244 B / 4,622,183 B. Application-only USB write to 0x10000 succeeded on the
+matched WS397; hash verified, no NVS/partition erase. Serial startup confirmed
+the device booted and mounted its SD card. Existing boot SD recovery is included.
+Logs: `logs/signal-usb-flash.log`, `logs/signal-usb-startup.log`.
+TODO(verify): actual e-ink icon fit in all orientations, UART electrical and
+pin verification, real modem reading, missing-card insertion and recovery sleep.
+
+
+### Local UART activation — 2026-11-12
+
+User confirmed the assembly uses WS397 header RX43/TX44 and UART-compatible
+levels. Board constants now reflect that mapping. Ignored local
+`firmware/platformio.local.ini` adds `ws397-modem` with the UART level gate
+enabled, retaining the shared board flags. PWREN is open; status polling
+only. Shared builds remain disabled. This change adds no task or runtime
+ownership change beyond enabling the reviewed probe on this local image.
+
+Four independent reviews of activation candidate
+`d9202eb5a64937c3c23c2c002c992557186a6bc078706dd4cfb1fd570be43e16`
+found no software mapping issue; docs corrected after review. Static assertions,
+resolved PlatformIO flags, and ASAN/UBSAN fake UART checks passed. Builds:
+`ws397` and `ws397-selftest` passed in `logs/uart-activation-build.log`;
+`ws397-modem` passed in `logs/uart-activation-local-build.log` after reusing
+identical pinned cached dependencies for a stalled Git fetch. Local image
+uses 88,852 B static RAM / 4,819,007 B flash. Binary inspection finds AT+CSQ
+only in the local image. Package: `dist/mindos-ws397-modem.zip`.
+
+TODO(verify): GPIO43 is native UART0 TX during ESP32-S3 startup. Verify
+isolation from the powered modem's 4GTX across reset, wake and download mode.
+No connected reset or USB write was attempted with this image. Actual
+modem communication and indicator on the assembly remain unverified.
+
+
+### UART-enabled USB installation — 2026-11-18
+
+After the user's explicit confirmation and USB reconnection, the prepared
+ws397-modem application was written to 0x10000 on the matched project board.
+Esptool returned 0 and verified the data hash. No flash erase, partition-table
+write or TF formatting was performed. Serial startup confirms ws397, RTC,
+SDMMC mount, display and fonts. Logs: `logs/uart-enabled-usb-flash.log` and
+`logs/uart-enabled-startup.log`. UART RX43/TX44 is enabled in this image.
+TODO(verify): actual modem reply, SIM registration and signal icon reading;
+the startup log does not expose those diagnostic results.
+
+
+### SIM detection diagnostics — 2026-11-18
+
+Added safe USB logs to the existing read-only modem check: whitelisted SIM
+errors, SIM-ready flag, RSSI, LTE registration and bars. No new AT commands,
+network changes or credentials. Four independent reviews of pinned diagnostic
+diff `1b85db3830fd47ecf5d204c67fce0a00c3fdaa6e490820051e5f40fd6f38632b`
+reported no findings. Formatting/whitespace and ASAN/UBSAN host checks passed.
+All three profiles built successfully (`logs/roaming-diagnostics-build.log`).
+USB app-only update succeeded with hash verification; SD mounted after startup.
+
+Live modem response: `+CME ERROR: SIM not inserted`; summary
+`sim_ready=0 rssi=-1 cereg=-1 bars=0`. This establishes UART response and a SIM
+detection failure, not a roaming rejection. Carrier or PIN status is not yet
+available. User reports Kyivstar SIM while in Poland. Existing code accepts
+roaming registration state 5. Logs: `logs/roaming-diagnostics-flash.log`,
+`logs/roaming-modem-live.log`. Next hardware step: power the modem fully off
+(disconnect its battery supply), reseat nano-SIM, power on with SIM already
+inserted. USB reset of the ESP alone leaves this externally powered modem on.

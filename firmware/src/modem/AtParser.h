@@ -16,9 +16,36 @@ inline bool terminalError(const char* line) {
   return std::strcmp(line, "ERROR") == 0 || std::strncmp(line, "+CME ERROR:", 11) == 0 ||
          std::strncmp(line, "+CMS ERROR:", 11) == 0;
 }
+inline bool simUnavailable(const char* line) {
+  if (std::strncmp(line, "+CPIN: ", 7) == 0) {
+    const char* status = line + 7;
+    return std::strcmp(status, "SIM PIN") == 0 || std::strcmp(status, "SIM PUK") == 0 ||
+           std::strcmp(status, "SIM PIN2") == 0 || std::strcmp(status, "SIM PUK2") == 0 ||
+           std::strcmp(status, "PH-SIM PIN") == 0 || std::strcmp(status, "PH-NET PIN") == 0;
+  }
+  int error = -1, end = 0;
+  return std::strcmp(line, "+CME ERROR: SIM not inserted") == 0 ||
+         (std::sscanf(line, "+CME ERROR: %2d%n", &error, &end) == 1 && line[end] == 0 &&
+          ((error >= 5 && error <= 7) || (error >= 10 && error <= 18)));
+}
+inline bool parseRegistration(const char* line, int& state) {
+  int mode = -1, value = -1, end = 0;
+  if (std::sscanf(line, "+CEREG: %2d,%2d%n", &mode, &value, &end) != 2 || (line[end] != 0 && line[end] != ',') ||
+      mode < 0 || mode > 5 || value < 0 || value > 11)
+    return false;
+  state = value;
+  return true;
+}
 inline bool registered(const char* line) {
-  int mode = -1, state = -1, end = 0;
-  return std::sscanf(line, "+CEREG: %d,%d%n", &mode, &state, &end) == 2 && (line[end] == 0 || line[end] == ',') &&
-         (state == 1 || state == 5);
+  int state;
+  return parseRegistration(line, state) && (state == 1 || state == 5);
+}
+inline bool parseSignal(const char* line, int& rssi) {
+  int value = -1, ber = -1, end = 0;
+  if (std::sscanf(line, "+CSQ: %2d,%2d%n", &value, &ber, &end) != 2 || line[end] != 0 || value < 0 ||
+      (value > 31 && value != 99) || ber < 0 || (ber > 7 && ber != 99))
+    return false;
+  rssi = value;
+  return true;
 }
 }  // namespace mindos

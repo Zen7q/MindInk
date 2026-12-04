@@ -81,6 +81,8 @@ class HalGPIO {
   // Button input methods
   void update();
   bool isPressed(uint8_t buttonIndex) const;
+  // Debounced contact level, before WS397 click/hold gesture classification.
+  bool isConfirmContactPressed() const;
   bool wasPressed(uint8_t buttonIndex) const;
   bool wasAnyPressed() const;
   bool wasReleased(uint8_t buttonIndex) const;

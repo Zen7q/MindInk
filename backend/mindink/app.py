@@ -3,13 +3,15 @@ import json
 from contextlib import asynccontextmanager
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from loguru import logger
 from pydantic import ValidationError
 
 from .books import Books
 from .config import Settings
+from .display import chunk as display_chunk
+from .display import projection as display_projection
 from .gemini import Gemini
 from .http import Guard, audio_mime, upload
 from .index import Index
@@ -104,11 +106,17 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
         result = None
         previous = await asyncio.to_thread(processor.store.get, key)
         if previous["status"] == "done":
-            return json.loads(previous["result"])
+            result = json.loads(previous["result"])
+            return (
+                JSONResponse(display_projection(result, previous["created"]))
+                if request.query_params.get("display") == "1"
+                else result
+            )
         if previous["status"] == "failed":
             await asyncio.to_thread(
                 processor.store.update, key, status="pending", attempts=0, next_at=0, error=None
             )
+        processor.wake.set()
         if request.headers.get("Prefer") == "respond-async":
             return JSONResponse({"status": "queued", "job_id": key}, status_code=202)
         if not processor.lock.locked():
@@ -119,10 +127,14 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
                 pass  # Durable pending job survives cancellation; background worker resumes it.
         if result is None:
             return JSONResponse({"status": "queued", "job_id": key}, status_code=202)
-        return result
+        return (
+            JSONResponse(display_projection(result, previous["created"]))
+            if request.query_params.get("display") == "1"
+            else result
+        )
 
     @app.get("/api/v1/jobs/{key}")
-    async def job_status(key: str, request: Request):
+    async def job_status(key: str, request: Request, display: bool = False):
         try:
             UUID(key)
         except ValueError as exc:
@@ -130,13 +142,36 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
         job = await asyncio.to_thread(request.app.state.processor.store.get, key)
         if job is None:
             raise HTTPException(404, "Job not found")
+        result = json.loads(job["result"]) if job["result"] else None
+        if display and result is not None:
+            try:
+                result = display_projection(result, job["created"])
+            except ValueError:
+                raise HTTPException(413, "Note exceeds device display bounds") from None
         return {
             "job_id": key,
             "status": job["status"],
             "attempts": job["attempts"],
-            "result": json.loads(job["result"]) if job["result"] else None,
+            "result": result,
             "error": job["error"],
         }
+
+    @app.get("/api/v1/jobs/{key}/body")
+    async def note_body_chunk(key: str, request: Request, offset: int = Query(default=0, ge=0)):
+        try:
+            UUID(key)
+        except ValueError:
+            raise HTTPException(404, "Job not found") from None
+        job = await asyncio.to_thread(request.app.state.processor.store.get, key)
+        if not job:
+            raise HTTPException(404, "Job not found")
+        result = json.loads(job["result"]) if job["result"] else {}
+        if job["status"] != "done" or result.get("display_version", 1) < 2:
+            raise HTTPException(409, "Display data not ready")
+        try:
+            return display_chunk(result, offset)
+        except ValueError:
+            raise HTTPException(413, "Invalid display body or offset") from None
 
     @app.post("/api/v1/books", status_code=201)
     async def book_upload(request: Request):

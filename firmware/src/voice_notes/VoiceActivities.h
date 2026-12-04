@@ -1,4 +1,5 @@
 #pragma once
+#include <HalMemory.h>
 #include <I18n.h>
 
 #include <array>
@@ -9,10 +10,24 @@ namespace mindos {
 class VoiceActivity final : public Activity {
   enum class Mode { Result, Actions, DeleteConfirm };
   String id, body;
+  NoteCard note;
+  HalMemory::PsramBuffer fullBody;
+  String fullBodyId;
+  void ensureBody();
+  const char* shownBody() const;
+  bool bookMissing = false;
+  int bodyTop() const;
+  void ensureCover();
   bool follow;
+  bool returnToNotes = false;
+  VoiceState itemState = VoiceState::Idle;
+  bool waitExpired = false;
+  bool awaiting() const;
   Mode mode = Mode::Result;
   int action = 0, scroll = 0, maxScroll = 0;
-  uint32_t version = 0, resultAt = 0;
+  bool layoutDirty = true;
+  int layoutWidth = 0, layoutHeight = 0;
+  uint32_t version = 0, resultAt = 0, waitingAt = 0;
   unsigned timeoutSeconds = 20;
   ButtonNavigator navigator;
 
@@ -26,15 +41,20 @@ class VoiceActivity final : public Activity {
 };
 class NotesListActivity final : public UiListActivity {
   std::vector<String> ids;
-  std::array<std::string, MAX_LOCAL_NOTES> labels;
-  std::array<freeink::ui::ListItem, MAX_LOCAL_NOTES> rows{};
-  uint32_t version = 0;
+  static constexpr int CARD_PITCH = 170;
+  std::array<NoteCard, 6> cards;
+  int cachedTop = -1;
+  static void provideRow(void*, uint16_t index, freeink::ui::ListItem& row);
+  uint32_t version = 0, captureWaitAt = 0;
+  const bool followCapture;
   void reload();
 
  public:
-  NotesListActivity(GfxRenderer& r, MappedInputManager& i) : UiListActivity("MindOSNotes", r, i) {}
+  NotesListActivity(GfxRenderer& r, MappedInputManager& i, bool followCapture = false)
+      : UiListActivity("MindOSNotes", r, i), followCapture(followCapture) {}
   void onEnter() override;
   void loop() override;
+  bool preventAutoSleep() override;
 
  protected:
   int listCount() const override { return ids.size(); }

@@ -4,6 +4,7 @@ import json
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+
 from mindink.app import create_app
 from mindink.models import Answer
 
@@ -31,6 +32,7 @@ def test_note_raw_and_multipart_collisions(client, wav, settings):
 
 def test_query_audio_and_text(client, wav, ai):
     assert post(client, wav).status_code == 200
+    client.portal.call(client.app.state.processor.index_pending)
     for kwargs in (
         {"json": {"text": "Де ключі?"}},
         {"files": {"audio": ("question.wav", wav, "audio/wav")}},
@@ -99,7 +101,7 @@ def test_upload_limits_chunked_and_multipart(client, wav):
     )
 
 
-@pytest.mark.parametrize("stage", ["transcribe", "organize", "embed"])
+@pytest.mark.parametrize("stage", ["audio_note"])
 def test_durable_retry_without_duplicate(client, wav, settings, ai, stage):
     ai.fail = stage
     response = post(client, wav)
@@ -118,6 +120,7 @@ def test_durable_retry_without_duplicate(client, wav, settings, ai, stage):
 
 def test_query_failure_queued(client, wav, ai):
     post(client, wav)
+    client.portal.call(client.app.state.processor.index_pending)
     ai.fail = "answer"
     response = client.post("/api/v1/query", files={"audio": ("q.wav", wav, "audio/wav")})
     assert response.status_code == 202
@@ -130,7 +133,7 @@ def test_queue_capacity_and_dead_letter(client, wav, ai, settings):
     processor = client.app.state.processor
     processor.store.capacity = 1
     settings.retry_max_attempts = 1
-    ai.fail = "transcribe"
+    ai.fail = "audio_note"
     response = post(client, wav)
     key = response.json()["job_id"]
     assert processor.store.get(key)["status"] == "failed"
@@ -139,7 +142,7 @@ def test_queue_capacity_and_dead_letter(client, wav, ai, settings):
 
 
 def test_restart_recovery(settings, ai, wav):
-    ai.fail = "embed"
+    ai.fail = "audio_note"
     with TestClient(
         create_app(settings, ai), headers={"X-API-Key": settings.api_key.get_secret_value()}
     ) as c:
@@ -188,7 +191,7 @@ def test_real_watcher_and_retry_worker(settings, ai, wav):
     with TestClient(
         create_app(settings, ai), headers={"X-API-Key": settings.api_key.get_secret_value()}
     ) as c:
-        ai.fail = "transcribe"
+        ai.fail = "audio_note"
         key = post(c, wav).json()["job_id"]
         ai.fail = None
         store = c.app.state.processor.store
@@ -213,16 +216,16 @@ def test_real_watcher_and_retry_worker(settings, ai, wav):
 
 def test_foreground_deadline_leaves_durable_job(client, settings, ai, wav):
     settings.foreground_timeout = 0.02
-    original = ai.transcribe
+    original = ai.audio_note
 
     async def slow(*args):
         await asyncio.sleep(1)
         return await original(*args)
 
-    ai.transcribe = slow
+    ai.audio_note = slow
     response = post(client, wav)
     assert response.status_code == 202
     key = response.json()["job_id"]
     assert client.app.state.processor.store.get(key)["status"] == "pending"
-    ai.transcribe = original
+    ai.audio_note = original
     assert client.portal.call(client.app.state.processor.process, key)["status"] == "saved"

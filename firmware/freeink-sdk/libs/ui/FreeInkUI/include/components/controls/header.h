@@ -2,6 +2,7 @@
 
 #include "../../FreeInkUICore.h"
 #include "../bars/battery-indicator.h"
+#include "../bars/signal-indicator.h"
 #include "button.h"
 
 namespace freeink {
@@ -22,6 +23,7 @@ struct HeaderStatusProps {
   // Center the clock on the band (both axes) instead of anchoring it to the
   // corner opposite the battery. A non-centered title truncates before it.
   bool clockCentered = false;
+  int8_t signalBars = SIGNAL_HIDDEN;  // -1 unavailable, 0..4 filled bars
 };
 
 struct HeaderProps {
@@ -134,6 +136,7 @@ void header(Frame<MaxInteractions>& frame, Rect rect, const HeaderProps& props) 
           frame.target().measureText(status.battery.text.font, status.battery.label, status.battery.text).width);
     }
   }
+  const int16_t signalReserve = status.signalBars == SIGNAL_HIDDEN ? 0 : SIGNAL_WIDTH + SIGNAL_GAP;
   int16_t clockWidth = 0;
   if (status.clockText) {
     clockWidth = frame.target().measureText(status.battery.text.font, status.clockText, status.battery.text).width;
@@ -145,7 +148,7 @@ void header(Frame<MaxInteractions>& frame, Rect rect, const HeaderProps& props) 
   const bool titleSharesStrip =
       static_cast<int16_t>((rect.height - titleLineH) / 2 + props.titleOffsetY) < statusStripH;
   if (titleSharesStrip && status.showBattery) {
-    const int16_t reserve = static_cast<int16_t>(batteryReserve + 8);
+    const int16_t reserve = static_cast<int16_t>(batteryReserve + signalReserve + 8);
     if (status.batteryLeft) {
       content.x = static_cast<int16_t>(content.x + reserve);
       content.width = static_cast<int16_t>(content.width - reserve);
@@ -275,6 +278,12 @@ void header(Frame<MaxInteractions>& frame, Rect rect, const HeaderProps& props) 
                                  ? static_cast<int16_t>(rect.x + statusInset)
                                  : static_cast<int16_t>(rect.right() - statusInset - batteryReserve);
     batteryIndicator(frame, Rect{batteryX, rect.y, batteryReserve, statusStripH}, status.battery);
+    if (signalReserve > 0) {
+      const int16_t signalX =
+          static_cast<int16_t>(status.batteryLeft ? batteryX + batteryReserve + SIGNAL_GAP : batteryX - signalReserve);
+      drawSignalBars(frame.target(), signalX, static_cast<int16_t>(rect.y + statusStripH / 2), status.signalBars,
+                     status.battery.color);
+    }
   }
   if (clockWidth > 0) {
     // Centered or in a corner, the clock's ink centers on the status strip,

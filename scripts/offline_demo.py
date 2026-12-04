@@ -5,11 +5,18 @@ from pathlib import Path
 import uvicorn
 from mindink.app import create_app
 from mindink.config import Settings
-from mindink.models import Answer, NotePlan
+from mindink.models import Answer, AudioNote, NotePlan
 
 
 class DemoGemini:
-    async def transcribe(self, data, mime):
+    async def audio_note(self, data, mime, folders, context=None):
+        transcript = await self.transcribe(data, mime)
+        return AudioNote(
+            transcript=transcript,
+            plan=await self.organize(transcript, folders, context),
+        )
+
+    async def transcribe(self, data, mime, language_hint="uk"):
         return "Ключі лежать на ґанку."
 
     async def organize(self, transcript, folders, context=None):

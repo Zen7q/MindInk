@@ -301,6 +301,23 @@ bool EpubReaderActivity::loadBook() {
     }
   }
 
+#if FREEINK_DEVICE_WS397
+  if (initialVoicePosition) {
+    const auto target = *initialVoicePosition;
+    if (target.spineIndex >= 0 && target.spineIndex < epub->getSpineItemsCount()) {
+      currentSpineIndex = target.spineIndex;
+      cachedSpineIndex = currentSpineIndex;
+      nextPageNumber = std::max(0, target.pageNumber);
+      pendingPageJump = static_cast<uint16_t>(std::min(nextPageNumber, 65534));
+      cachedVisibleTextOffset.reset();
+      if (target.hasVisibleTextOffset) {
+        pendingOffsetJump = target.visibleTextOffset;
+        pendingPageJump.reset();
+      }
+    }
+    initialVoicePosition.reset();
+  }
+#endif
   loadLinkStack();
   loadCachedBookmarks();
   if (!CLIPPINGS.loadForBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), "epub")) {
@@ -1687,8 +1704,9 @@ void EpubReaderActivity::renderBook() {
         const bool anchorJump = !pendingAnchor.empty();
 
         if (section->isPartial() &&
-            (anchorJump ? section->getPageForAnchor(pendingAnchor).has_value()
-                        : target + PARTIAL_REBUILD_START_MARGIN < static_cast<int>(section->pageCount))) {
+            (anchorJump               ? section->getPageForAnchor(pendingAnchor).has_value()
+             : offsetJump.has_value() ? section->getPageForVisibleTextOffset(*offsetJump).has_value()
+                                      : target + PARTIAL_REBUILD_START_MARGIN < static_cast<int>(section->pageCount))) {
           LOG_DBG("ERS", "Partial covers target %d of %d; deferring extension build", target, section->pageCount);
         } else {
           const size_t spineBytes =

@@ -1,4 +1,5 @@
 import pytest
+
 from mindink.models import NotePlan, safe_folder
 from mindink.vault import UnsafePath, Vault, utc_now
 

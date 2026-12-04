@@ -78,7 +78,7 @@ const ThemeMetrics& UITheme::getMetrics() const {
   const bool touch = gpio.hasTouch();
   if (!metricsValid || touch != metricsForTouch) {
     adjustedMetrics = *currentMetrics;
-    if (touch) {
+    if (touch || FREEINK_DEVICE_WS397) {
       adjustedMetrics.buttonHintsHeight = 0;
     }
     metricsForTouch = touch;

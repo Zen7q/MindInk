@@ -18,7 +18,7 @@ class WatchHandler(FileSystemEventHandler):
 class Workers:
     def __init__(self, settings, processor, index, vault):
         self.settings, self.processor, self.index = settings, processor, index
-        self.changed = asyncio.Event()
+        self.changed = processor.index_wake
         self.observer = Observer()
         self.observer.schedule(
             WatchHandler(asyncio.get_running_loop(), self.changed), str(vault.root), recursive=True
@@ -34,15 +34,34 @@ class Workers:
 
     async def retry_loop(self):
         while True:  # Cancellable service task; each external request has a deadline.
-            for key in await asyncio.to_thread(self.processor.store.pending):
-                await self.processor.process(key)
-            await asyncio.sleep(self.settings.retry_interval)
+            self.processor.wake.clear()
+            for _ in range(8):
+                pending = await asyncio.to_thread(self.processor.store.pending)
+                if not pending:
+                    break
+                await self.processor.process(pending[0])
+            try:
+                for key in await asyncio.to_thread(self.processor.store.pending_display):
+                    await self.processor.enrich_display(key)
+            except Exception as exc:
+                logger.warning("Display cache retry deferred ({})", type(exc).__name__)
+            try:
+                await asyncio.wait_for(self.processor.wake.wait(), self.settings.retry_interval)
+            except TimeoutError:
+                pass
 
     async def index_loop(self):
         while True:
             self.changed.clear()
             try:
-                await self.index.reconcile()
+                await self.processor.index_pending()
+                if not self.processor.lock.locked() and not await asyncio.to_thread(
+                    self.processor.store.pending
+                ):
+                    await self.index.reconcile(
+                        await asyncio.to_thread(self.processor.store.index_paths),
+                        should_pause=self.processor.lock.locked,
+                    )
             except Exception as exc:
                 logger.warning("Vault reconciliation deferred ({})", type(exc).__name__)
             try:

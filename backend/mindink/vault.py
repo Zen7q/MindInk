@@ -63,16 +63,22 @@ class Vault:
         slug = slug.strip(" _-")[:72] or "Note"
         filename = f"{slug}-{job_id}.md"
         front = dict(
-            title=plan.title, tags=plan.tags, created=created, source="voice", job_id=job_id
+            title=plan.title,
+            category=plan.category,
+            tags=plan.tags,
+            created=created,
+            source="voice",
+            job_id=job_id,
         )
         source_line = ""
         if context:
             front["source_device"] = context.get("device_id", "")
             front["device_timestamp"] = context.get("timestamp", "")
-            book = context.get("reading_context") if plan.use_reading_context else None
+            book = context.get("reading_context")
             if book:
                 front.update(
                     book=book.get("title", ""),
+                    author=book.get("author", ""),
                     chapter=book.get("chapter", ""),
                     page=book.get("page", 0),
                 )

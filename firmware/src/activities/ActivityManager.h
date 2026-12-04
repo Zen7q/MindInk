@@ -14,11 +14,23 @@
 #include "MappedInputManager.h"
 #include "settings/SettingsSection.h"
 #include "util/ScreenshotInfo.h"
+#if FREEINK_DEVICE_WS397
+#include "voice_notes/VoiceBook.h"
+#endif
 
 class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 
-enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, OPDS_BROWSER, FILE_TRANSFER, SETTINGS_MENU, MINDOS_NOTES };
+enum class HomeMenuItem {
+  NONE,
+  FILE_BROWSER,
+  LIBRARY,
+  OPDS_BROWSER,
+  FILE_TRANSFER,
+  SETTINGS_MENU,
+  MINDOS_NOTES,
+  MINDOS_ABOUT
+};
 
 /**
  * ActivityManager
@@ -88,8 +100,10 @@ class ActivityManager {
 
   // goTo... functions are convenient wrapper for replaceActivity()
   void goToFileTransfer();
-  std::string voiceBookAuthor() const;
-  std::string voiceBookTitle() const;
+#if FREEINK_DEVICE_WS397
+  mindos::VoiceBook voiceBookSnapshot() const;
+  bool goToVoiceBook(const mindos::VoiceBook& book);
+#endif
   void goToJoinNetwork();  // File Transfer straight into Join Network (post heap-defrag reboot)
   void goToUsbDrive();
   // openSection jumps straight into one group (End = the section list).

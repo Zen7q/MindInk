@@ -136,3 +136,38 @@ Original copyright and license notices remain in place; see
 [CrossPoint's MIT license](firmware/LICENSE) and
 [FreeInk's license](firmware/freeink-sdk/LICENSE). Dependencies retain their own
 licenses. Publishing this source does not relicense third-party components.
+
+### Voice note cards
+
+Notes show recording time, category, title and body. Categories are vault folders:
+Gemini compares the spoken content with existing folders, reuses a suitable one,
+and creates a new folder only when none fits. The category label is the selected
+folder name (Загальне for root). Reading context never determines the category. A note recorded with an open reader receives the current book association
+without asking the model. Device paths, cached-cover paths, chapter/page and a
+text offset stay in the local TF metadata; only title/author/chapter/page travel
+as reading context. The note view offers a return-to-page action through the
+existing reader. Reflow uses the saved visible text offset when available.
+
+Old server results are enriched two at a time by the existing worker, without
+editing existing vault Markdown files. Firmware refreshes old result caches;
+legacy metadata without a local book path cannot invent a working jump target.
+Date/time prefers the device RTC; when unavailable it shows server acceptance time
+for accepted notes. Unknown legacy dates remain empty. New captures carry a local
+sequence so the newest stays first across reboot even without a working clock;
+legacy results use server acceptance time when available. WS397 PWR is reserved
+for recording: firmware disables both TG28 held-PWR cutoff controls and checks
+their readback. TODO(verify): physical 20–30 second hold on USB and battery.
+Full power-off remains in the settings menu; inactivity sleep remains available. Replies stay below 16 KiB: the device projection omits raw transcript/full body,
+and authenticated body chunks contain at most 2048 Unicode scalars. Complete text
+is streamed to TF before the result is committed. The detail uses a checked
+PSRAM buffer up to 256 KiB, never an internal-RAM fallback. The validated display
+limit is 65536 Unicode scalars / 262144 UTF-8 bytes. TODO(verify): all display orientations,
+renamed/missing books, cover generation, heap peaks, and page return after reflow.
+
+### Obsidian LiveSync over Tailscale
+
+MindInk uses a dedicated local Obsidian vault, outside iCloud. The Pi runs
+CouchDB and the upstream LiveSync Bridge, which synchronizes the actual Markdown
+vault in both directions. Obsidian clients use Self-hosted LiveSync. See
+[setup and operations](deploy/livesync/README.md). The old Mac rsync LaunchAgent
+is disabled; its previous imported files are preserved.

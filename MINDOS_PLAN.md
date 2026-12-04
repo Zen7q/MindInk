@@ -25,7 +25,7 @@ Do not amplify those historical results into validation of MindOS.
   Shared I2C41/42; no Wire.begin reconfiguration from audio.
 - GPIO0 is never driven or used for MindOS input. The earlier MOSFET assumption was wrong:
   schematic T1 gate is wired to PWR, not a new independently controllable GPIO0 output.
-- No spare exposed GPIO pair is established once UART43/44 is reserved as requested.
+- Original plan (historical; see [current runbook](MINDOS_RUN.md#cellular-signal-next-to-the-battery-ws397)): no spare exposed GPIO pair was established while UART43/44 was reserved.
   Modem RX/TX/PWREN therefore remain UNASSIGNED (-1), not invented numbers. UART1
   driver can be built, but enabling it requires an approved rewiring/pin allocation.
 - MODEM_UART_LEVEL_VERIFIED=0 by default. Do not connect 4GTX/4GRX until measured or
@@ -73,7 +73,9 @@ Response: status, type, transcript, saved_path, answer, sources[{path,title}], l
 job_id. Device sends `Prefer: respond-async`: server persists and replies 202 immediately;
 `GET /api/v1/jobs/{job_id}` returns final result. Response wait is bounded below25s;
 upload-body transfer has its own bounded budget. Note/query intent and relevance of book
-context are structured model decisions; trusted context is formatted by server, never paths
+context were initially structured model decisions. Updated 2026-11-26: category
+is the vault folder: Gemini compares speech with existing folders and creates a new one only if none fits; open-reader book context is attached automatically.
+Context is formatted by the server, never paths
 from the model. Questions use retrieved notes only. Preserve legacy /query and offline demo.
 
 ## Verification / handoff
@@ -93,7 +95,7 @@ Implementation and verification results will be appended here; this plan is not 
 ## Implementation results (2026-10-21)
 
 Backend: 66 pytest tests pass, including idempotent restart/concurrency, failed-job
-retry, 60s WAV, model-controlled context and voice questions with sources. Ruff
+retry, 60s WAV, the then model-controlled context and voice questions with sources. Ruff
 passes for backend application and changed test files. Pi installer archive rebuilt.
 Actual Gemini/Pi execution remains TODO(verify); the original live smoke instructions
 and offline demo remain available. Docker vault is a bind mount; credentials are

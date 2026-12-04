@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from mindink.app import create_app
 from mindink.config import Settings
-from mindink.models import Answer, NotePlan
+from mindink.models import Answer, AudioNote, NotePlan
 
 KEY = "test-only-key-32-characters-long!!"
 
@@ -29,7 +29,11 @@ class FakeGemini:
         if self.fail == call:
             raise RuntimeError("private upstream error must not be exposed")
 
-    async def transcribe(self, data, mime):
+    async def audio_note(self, data, mime, folders, context=None):
+        self.check("audio_note")
+        return AudioNote(transcript="Запам'ятай: ключі лежать на ґанку.", plan=self.plan)
+
+    async def transcribe(self, data, mime, language_hint="uk"):
         self.check("transcribe")
         return "Запам'ятай: ключі лежать на ґанку."
 

@@ -1,4 +1,7 @@
 #include "ActivityManager.h"
+#if FREEINK_DEVICE_WS397
+#include "activities/reader/EpubReaderActivity.h"
+#endif
 
 #include <BlePageTurner.h>
 #include <BoardConfig.h>
@@ -563,12 +566,30 @@ void RenderLock::unlock() {
  */
 bool RenderLock::peek() { return xQueuePeek(activityManager.renderingMutex, NULL, 0) != pdTRUE; };
 
-std::string ActivityManager::voiceBookAuthor() const {
-  if (!currentActivity || !currentActivity->isReaderActivity()) return {};
-  return static_cast<ReaderActivity*>(currentActivity.get())->getBookAuthor();
+#if FREEINK_DEVICE_WS397
+mindos::VoiceBook ActivityManager::voiceBookSnapshot() const {
+  mindos::VoiceBook book;
+  if (!currentActivity || !currentActivity->isReaderActivity()) return book;
+  auto* reader = static_cast<ReaderActivity*>(currentActivity.get());
+  const auto info = reader->getScreenshotInfo();
+  if (info.readerType != ScreenshotInfo::ReaderType::Epub || info.currentPage <= 0) return book;
+  book.path = reader->bookPath;
+  book.title = reader->getBookTitle();
+  book.author = reader->getBookAuthor();
+  book.cover = reader->getBookThumbBmpPath();
+  book.page = info.currentPage;
+  book.position = static_cast<EpubReaderActivity*>(reader)->getCurrentPosition();
+  return book;
+}
+bool ActivityManager::goToVoiceBook(const mindos::VoiceBook& book) {
+  if (!mindos::validVoiceBookPath(book.path) || !FsHelpers::hasReflowableBookExtension(book.path) ||
+      !Storage.exists(book.path.c_str()))
+    return false;
+  auto screen = makeUniqueNoThrow<EpubReaderActivity>(renderer, mappedInput, book.path, false);
+  if (!screen) return false;
+  screen->setInitialVoicePosition(book.position);
+  replaceActivity(std::move(screen));
+  return true;
 }
 
-std::string ActivityManager::voiceBookTitle() const {
-  if (!currentActivity || !currentActivity->isReaderActivity()) return {};
-  return static_cast<ReaderActivity*>(currentActivity.get())->getBookTitle();
-}
+#endif

@@ -1,4 +1,5 @@
 #if FREEINK_DEVICE_WS397
+#include "util/SdBootRecovery.h"
 #include "voice_notes/VoiceActivities.h"
 #include "voice_notes/VoiceService.h"
 #endif
@@ -75,6 +76,9 @@ SdCardFontSystem sdFontSystem;
 FontCacheManager fontCacheManager(renderer.getFontMap(), renderer.getSdCardFonts(), renderer.getTtfFonts());
 static unsigned long allowSleepAt = 0;
 static unsigned long lastX4ProPowerClickAt = 0;
+#if FREEINK_DEVICE_WS397 && !CROSSPOINT_WS397_SELFTEST
+static SdBootRecovery sdBootRecovery;
+#endif
 
 namespace {
 constexpr unsigned long X4PRO_POWER_DOUBLE_CLICK_MS = 500;
@@ -648,7 +652,18 @@ void setup() {
     ws397::beginSelfTest(renderer, mappedInputManager);
     return;
 #endif
+#if FREEINK_DEVICE_WS397 && !CROSSPOINT_WS397_SELFTEST
+    sdBootRecovery.start(millis());
+    RenderLock lock;
+    renderer.clearScreen();
+    const int top = renderer.getScreenHeight() / 2;
+    renderer.drawCenteredText(UI_10_FONT_ID, top - 32, tr(STR_SD_BOOT_UNAVAILABLE), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, top - 4, tr(STR_SD_BOOT_RETRY), true);
+    renderer.drawCenteredText(UI_10_FONT_ID, top + 24, tr(STR_SD_BOOT_HOLD_SLEEP), true);
+    renderer.displayBuffer();
+#else
     activityManager.goToFullScreenMessage("SD card error", EpdFontFamily::BOLD);
+#endif
     return;
   }
 
@@ -861,6 +876,34 @@ void setup() {
 }
 
 void loop() {
+#if FREEINK_DEVICE_WS397 && !CROSSPOINT_WS397_SELFTEST
+  if (sdBootRecovery.active()) {
+    gpio.update();
+    if (sdBootRecovery.sleepRequested(millis(), gpio.isConfirmContactPressed())) {
+      LOG_INF("MAIN", "SD recovery paused by user; entering deep sleep");
+      {
+        RenderLock lock;
+        renderer.clearScreen();
+        const int top = renderer.getScreenHeight() / 2;
+        renderer.drawCenteredText(UI_10_FONT_ID, top - 16, tr(STR_SLEEPING), true, EpdFontFamily::BOLD);
+        renderer.drawCenteredText(UI_10_FONT_ID, top + 12, tr(STR_SD_BOOT_WAKE_RETRY), true);
+        renderer.displayBuffer();
+      }
+      halTiltSensor.deepSleep();
+      display.deepSleep();
+      Storage.prepareForDeepSleep();
+      powerManager.startDeepSleep(gpio);
+      return;
+    }
+    if (sdBootRecovery.retryDue(millis()) && Storage.begin()) {
+      LOG_INF("MAIN", "SD card recovered; restarting complete setup");
+      Storage.prepareForDeepSleep();
+      ESP.restart();
+    }
+    delay(20);
+    return;
+  }
+#endif
 #if CROSSPOINT_WS397_SELFTEST
   mappedInputManager.update();
   ws397::loopSelfTest(renderer);
@@ -1048,6 +1091,8 @@ void loop() {
     return;
   }
 
+#if !FREEINK_DEVICE_WS397
+  // WS397 reserves PWR for voice recording; sleep/off is selected from the menu.
   // A hold that woke the device must be released before it can count as a new
   // in-app long press. Otherwise a user who keeps holding after wake would put
   // the device straight back to sleep once allowSleepAt expires.
@@ -1072,6 +1117,8 @@ void loop() {
     // This should never be hit as `enterDeepSleep` calls esp_deep_sleep_start
     return;
   }
+
+#endif
 
 #if FREEINK_DEVICE_PAPERMONO
   // Paper Mono reports the PMIC power button as a one-tick click, so the held

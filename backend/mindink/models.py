@@ -2,7 +2,7 @@ import re
 import unicodedata
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Deliberately excludes punctuation, combining marks, slash lookalikes and other scripts.
 SEGMENT = re.compile(r"[A-Za-z\u0400-\u04ff0-9 _-]{1,64}\Z")
@@ -31,11 +31,18 @@ class NotePlan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     type: Literal["note", "question"] = "note"
     use_reading_context: bool = False
+    category: str = Field(default="Нотатки", min_length=1, max_length=64)
     folder: str
     is_new_folder: bool
     title: str = Field(min_length=1, max_length=160)
     tags: list[str] = Field(max_length=12)
     markdown_body: str = Field(min_length=1, max_length=60000)
+
+    @model_validator(mode="after")
+    def category_matches_folder(self):
+        # A category is the selected vault directory, never a second LLM taxonomy.
+        self.category = self.folder.rsplit("/", 1)[-1] if self.folder else "Загальне"
+        return self
 
     @field_validator("folder")
     @classmethod
@@ -49,12 +56,34 @@ class NotePlan(BaseModel):
             raise ValueError("Blank or NUL text")
         return v.strip()
 
+    @field_validator("category")
+    @classmethod
+    def category_is_safe(cls, value: str) -> str:
+        value = unicodedata.normalize("NFC", value).strip()
+        if not value or any(not (c.isalpha() or c.isdigit() or c in " -_") for c in value):
+            raise ValueError("Invalid category")
+        return value.strip()
+
     @field_validator("tags")
     @classmethod
     def valid_tags(cls, tags: list[str]) -> list[str]:
         if any(not safe_segment(tag) for tag in tags):
             raise ValueError("Invalid tag")
         return list(dict.fromkeys(tags))
+
+
+class AudioNote(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    transcript: str = Field(min_length=1, max_length=20000)
+    plan: NotePlan
+
+    @field_validator("transcript")
+    @classmethod
+    def speech_present(cls, value: str) -> str:
+        value = value.strip()
+        if not value or value == "[NO_SPEECH]" or "\x00" in value:
+            raise ValueError("No valid speech")
+        return value
 
 
 class Answer(BaseModel):
@@ -76,6 +105,9 @@ class Saved(BaseModel):
     folder: str
     title: str
     job_id: str
+    category: str = ""
+    note_body: str = ""
+    display_version: int = 1
 
 
 class Queued(BaseModel):

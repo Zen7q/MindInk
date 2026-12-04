@@ -55,9 +55,15 @@ void beginPowerKey() {
   // Clear only our own stale edges. Preserve unrelated pending PMIC interrupts.
   powerKeyAvailable =
       detail::writeReg(KEY_IRQ_STATUS, KEY_FALLING | 1) && detail::updateReg(KEY_IRQ_ENABLE, 0, KEY_FALLING | 1);
-  // TG28 V1.0 REG22[1]: disable only the held-PWR shutdown source, not protection sources.
-  uint8_t policy = 0;
-  safeVoicePower = detail::updateReg(0x22, 2, 0) && detail::readReg(0x22, policy) && !(policy & 2);
+  // TG28 V1.0 p25 REG10[2] is a separate 16s cutoff; REG22[1] controls OFFLEVEL.
+  // Preserve protection sources and the menu's soft-power-off command REG10[0].
+  uint8_t common = 0, policy = 0;
+  const bool cutoffSafe = detail::updateReg(0x10, 4, 0) && detail::readReg(0x10, common) && !(common & 4);
+  const bool offLevelSafe = detail::updateReg(0x22, 2, 0) && detail::readReg(0x22, policy) && !(policy & 2);
+  safeVoicePower = cutoffSafe && offLevelSafe;
+  LOG_INF("WS397", "TG28 PWR cutoff: 16s_enabled=%u offlevel_enabled=%u verified=%u", (common >> 2) & 1,
+          (policy >> 1) & 1, safeVoicePower);
+  if (!safeVoicePower) LOG_ERR("WS397", "Cannot disable held-PWR cutoff; voice recording blocked");
   if (!powerKeyAvailable) LOG_ERR("WS397", "Cannot enable TG28 PWR edge logging");
   uint8_t offEnable = 0, timing = 0;
   if (detail::readReg(0x22, offEnable) && detail::readReg(0x27, timing)) {

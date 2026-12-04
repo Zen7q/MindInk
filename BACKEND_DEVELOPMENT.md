@@ -267,3 +267,15 @@ TODO(verify): після короткого натискання вгору/вн
 при відпусканні; повторити до й після сну, на USB та батареї. Перевірити
 пробудження центром і запис через PWR після пробудження. Причину фізичного
 залипання ще не підтверджено; прибрано доданий експериментальний жест.
+
+### Note processing optimization (2026-12-03)
+
+Audio notes use one structured Gemini request for the transcript and note plan.
+Legacy jobs with a transcript or plan checkpoint keep their existing recovery
+path. New submissions wake the queue immediately; unattempted and newer jobs
+precede due retries. A saved response no longer waits for embeddings: the job
+completion and an indexing outbox entry commit in one SQLite transaction.
+Embedding failures retry separately and do not revert the saved result. Search
+becomes aware of the note after indexing. Back up the queue database before
+updating the Pi; its initialization adds the indexing table without removing jobs.
+No external API response or firmware SD format changes are needed.

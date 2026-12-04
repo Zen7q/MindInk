@@ -31,7 +31,7 @@ HalStorage::HalStorage() {
   assert(storageMutex != nullptr);
 }
 
-// begin() and ready() are only called from setup, no need to acquire mutex for them
+// begin() and ready() run before storage users start, including isolated boot recovery.
 
 bool HalStorage::begin() { return SDCard.begin(); }
 

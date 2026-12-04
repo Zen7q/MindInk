@@ -22,6 +22,9 @@
 
 class EpubReaderActivity final : public ReaderActivity {
   std::shared_ptr<Epub> epub;
+#if FREEINK_DEVICE_WS397
+  std::optional<CrossPointPosition> initialVoicePosition;
+#endif
   std::unique_ptr<Section> section = nullptr;
   int currentSpineIndex = 0;
   int nextPageNumber = 0;
@@ -254,4 +257,7 @@ class EpubReaderActivity final : public ReaderActivity {
 
   ScreenshotInfo getScreenshotInfo() const override;
   CrossPointPosition getCurrentPosition() const;
+#if FREEINK_DEVICE_WS397
+  void setInitialVoicePosition(const CrossPointPosition& position) { initialVoicePosition = position; }
+#endif
 };

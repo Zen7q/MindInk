@@ -60,9 +60,13 @@ class Index:
             if stale:
                 await asyncio.to_thread(self.collection.delete, ids=stale)
 
-    async def reconcile(self):
+    async def reconcile(self, skip_paths=(), should_pause=lambda: False):
         snapshot = await asyncio.to_thread(self.vault.snapshot)
         for path, text in snapshot.items():
+            if should_pause():
+                return
+            if path in skip_paths:
+                continue
             try:
                 await self.upsert(path, text)
             except Exception as exc:

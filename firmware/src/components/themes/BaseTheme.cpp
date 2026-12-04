@@ -25,6 +25,9 @@
 #include "components/icons/cover.h"
 #include "components/icons/headerIcons.h"
 #include "fontIds.h"
+#if FREEINK_DEVICE_WS397
+#include "modem/CellularSignal.h"
+#endif
 
 void BaseTheme::setCheckboxRow(freeink::ui::ListItem& item, const bool checked) {
   item.value = nullptr;
@@ -206,7 +209,7 @@ void BaseTheme::drawHintLabel(const GfxRenderer& renderer, const int fontId, con
 
 void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                 const char* btn4) const {
-  if (gpio.hasTouch()) {
+  if (gpio.hasTouch() || FREEINK_DEVICE_WS397) {
     return;
   }
 
@@ -241,7 +244,7 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 }
 
 void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const {
-  if (gpio.hasTouch()) {
+  if (gpio.hasTouch() || FREEINK_DEVICE_WS397) {
     return;
   }
 
@@ -324,6 +327,9 @@ void BaseTheme::applyHeaderStatus(const GfxRenderer& renderer, freeink::ui::Head
   status.battery.text.font = freeink::ui::GfxRendererTarget::FONT_LABEL;
 
   status.showBattery = true;
+#if FREEINK_DEVICE_WS397
+  status.signalBars = static_cast<int8_t>(mindos::cellularSignal());
+#endif
   const uint16_t percentage = powerManager.getBatteryPercentage();
   status.battery.percent = static_cast<uint8_t>(percentage > 100 ? 100 : percentage);
   status.battery.charging = gpio.isUsbConnected();
@@ -885,6 +891,14 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
     }
 
     leftClusterWidth += batteryWidth;
+#if FREEINK_DEVICE_WS397
+    namespace fui = freeink::ui;
+    fui::GfxRendererTarget target(renderer);
+    fui::drawSignalBars(target, static_cast<int16_t>(leftClusterX + leftClusterWidth + fui::SIGNAL_GAP),
+                        static_cast<int16_t>(textY + 6 + metrics.batteryHeight / 2),
+                        static_cast<int8_t>(mindos::cellularSignal()));
+    leftClusterWidth += fui::SIGNAL_GAP + fui::SIGNAL_WIDTH;
+#endif
   }
 
   // Draw Clock (any board whose RTC probe succeeded)

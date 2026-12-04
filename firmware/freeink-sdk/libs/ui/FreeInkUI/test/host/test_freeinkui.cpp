@@ -1982,6 +1982,50 @@ void testProgressBarClamps() {
   CHECK_EQ(largeDraw.ops[1].rect.width, 350);
 }
 
+void testSignalBars() {
+  for (int8_t level : {SIGNAL_HIDDEN, int8_t{-1}, int8_t{0}, int8_t{2}, int8_t{4}}) {
+    FakeDrawTarget draw;
+    drawSignalBars(draw, 20, 10, level);
+    CHECK_EQ(draw.opCount, level == SIGNAL_HIDDEN ? 0u : level < 0 ? 2u : 4u);
+    for (size_t i = 0; i < draw.opCount; ++i) {
+      CHECK_EQ(draw.ops[i].color, Color::Black);
+      if (level < 0) {
+        CHECK_EQ(draw.ops[i].kind, FakeDrawTarget::Op::Line);
+      } else {
+        CHECK_EQ(draw.ops[i].kind, int(i) < level ? FakeDrawTarget::Op::Fill : FakeDrawTarget::Op::Stroke);
+        CHECK_EQ(draw.ops[i].rect.bottom(), 15);
+      }
+    }
+  }
+  for (bool batteryLeft : {false, true}) {
+    FakeDrawTarget draw;
+    DeviceContext device = makeDevice();
+    InputSnapshot input;
+    InteractionBuffer<4> interactions;
+    Frame<4> frame(draw, device, input, interactions);
+    HeaderProps props;
+    props.title = "Long title";
+    props.status.showBattery = true;
+    props.status.batteryLeft = batteryLeft;
+    props.status.stripHeight = 20;
+    auto titleRect = [&]() {
+      for (size_t i = 0; i < draw.opCount; ++i) {
+        if (draw.ops[i].kind == FakeDrawTarget::Op::Text) return draw.ops[i].rect;
+      }
+      return Rect{};
+    };
+    header(frame, Rect{0, 0, 480, 20}, props);
+    const Rect original = titleRect();
+    CHECK(original.width > 0);
+    draw.opCount = 0;
+    props.status.signalBars = 4;
+    header(frame, Rect{0, 0, 480, 20}, props);
+    const Rect withSignal = titleRect();
+    CHECK_EQ(withSignal.width, original.width - SIGNAL_WIDTH - SIGNAL_GAP);
+    CHECK_EQ(withSignal.x, original.x + (batteryLeft ? SIGNAL_WIDTH + SIGNAL_GAP : 0));
+  }
+}
+
 void testBatteryIndicator() {
   FakeDrawTarget draw;
   DeviceContext device = makeDevice();
@@ -5970,6 +6014,7 @@ int main() {
   testButtonRegistersExpandedHit();
   testProgressBarClamps();
   testBatteryIndicator();
+  testSignalBars();
   testMetricCard();
   testOptionDialog();
   testCrossInkKeyboardComposition();
