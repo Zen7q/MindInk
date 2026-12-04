@@ -1,0 +1,39 @@
+name: mindink-livesync
+services:
+  couchdb:
+    image: couchdb:3.5.0
+    restart: unless-stopped
+    env_file: ./runtime/couchdb.env
+    healthcheck:
+      test: ["CMD-SHELL", 'curl --silent --fail --user "$${COUCHDB_USER}:$${COUCHDB_PASSWORD}" http://127.0.0.1:5984/_up >/dev/null']
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "${TAILSCALE_IP:?Set private Tailscale IP}:5984:5984"
+    volumes:
+      - couchdb-data:/opt/couchdb/data
+      - ./couchdb.ini:/opt/couchdb/etc/local.d/mindink.ini
+  bridge:
+    build: ./bridge-src
+    image: mindink-livesync-bridge:1c252305
+    user: "1000:1000"
+    restart: unless-stopped
+    depends_on:
+      couchdb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "deno", "eval", "const h=JSON.parse(Deno.readTextFileSync('/tmp/lsb-health.json')); if(!h.ok || Date.now()-h.ts>30000) Deno.exit(1)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - ./runtime/bridge:/app/dat
+      - bridge-state:/deno-dir/location_data
+      - bridge-data:/app/data
+      - /opt/mindink/data/vault:/vault
+volumes:
+  couchdb-data:
+  bridge-state:
+  bridge-data:
