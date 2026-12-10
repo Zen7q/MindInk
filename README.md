@@ -10,13 +10,13 @@
 
 ![Hardware](https://img.shields.io/badge/hardware-ESP32--S3-E7352C?logo=espressif&logoColor=white)
 ![Display](https://img.shields.io/badge/display-E--Ink%203.97%22-111111)
-<!--![Firmware](https://img.shields.io/badge/firmware-PlatformIO-F5822A?logo=platformio&logoColor=white)-->
-<!--![Backend](https://img.shields.io/badge/backend-Python%203.12-3776AB?logo=python&logoColor=white)-->
-<!--![Tests](https://img.shields.io/badge/tests-73%20passing-brightgreen)-->
 ![Raspberry Pi](https://img.shields.io/badge/server-Raspberry%20Pi-C51A4A?logo=raspberrypi&logoColor=white)
 ![Obsidian](https://img.shields.io/badge/vault-Obsidian-7C3AED?logo=obsidian&logoColor=white)
 ![Gemini](https://img.shields.io/badge/AI-Gemini-4285F4?logo=googlegemini&logoColor=white)
 ![Status](https://img.shields.io/badge/status-active%20development-orange)
+<!--![Firmware](https://img.shields.io/badge/firmware-PlatformIO-F5822A?logo=platformio&logoColor=white)-->
+<!--![Backend](https://img.shields.io/badge/backend-Python%203.12-3776AB?logo=python&logoColor=white)-->
+<!--![Tests](https://img.shields.io/badge/tests-73%20passing-brightgreen)-->
 
 </div>
 
