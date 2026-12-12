@@ -1,0 +1,2 @@
+# Docker healthcheck references environment variables, not literal credentials.
+96a7249e711d8608a9d587244fedb67430df3d40:deploy/livesync/compose.yml:curl-auth-user:8
