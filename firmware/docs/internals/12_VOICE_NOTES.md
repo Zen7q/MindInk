@@ -290,15 +290,19 @@ Measure device-to-visible-note latency before claiming a numerical speed gain.
 
 ### Fast short-note path and microphone audit (2026-12-04)
 
-The modem tries temporary UART 921600 using AT+IPR (manual 10.2.3), verifies AT
-at that rate before payload, and restores/discovers the old rate on handshake
-failure. Explicit rejection retains the old speed. IPR is not persisted; IPREX
-is never used. Discovery includes the cached rate, 115200 and 921600, so ESP and
-modem restarts can recover independently. Fast UART uses one-millisecond receive
-and per-256-byte upload pacing; slower rates keep the previous pacing. The same
-pacing enters the bounded frame budget. No new task, pin or receive buffer is added.
-UART payload duration/rate and capture gain/ADC volume are logged without content.
-Real fast-link reliability still requires device verification.
+Automatic UART-rate changes are disabled. The firmware discovers the modem's
+existing rate without sending IPR/IPREX writes. Discovery includes the cached
+rate, 115200, intermediate rates and manual-listed high/low rates. Each probe
+is logged; up to sixteen candidates are tried with duplicates skipped and
+cancellation between probes. Rates above 921600 are discovery-only: requests
+refuse them before binary upload. Successful AT probing alone cannot validate
+sustained UART traffic.
+
+Fast UART uses one-millisecond receive and per-256-byte upload pacing; slower
+rates keep the previous pacing. The same pacing enters the bounded frame budget.
+No new task, pin or receive buffer is added. UART payload duration/rate and
+capture gain/ADC volume are logged without content. Real link reliability and
+note latency still require device verification.
 
 Modem POST no longer forces an asynchronous response. The existing bounded
 foreground window may return a ready note directly; queued work still falls back

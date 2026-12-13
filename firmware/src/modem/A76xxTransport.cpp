@@ -84,35 +84,23 @@ class AtSession {
     return ok;
   }
   bool findBaud(unsigned preferred = 115200) {
-    const unsigned rates[] = {preferred, 115200, 921600, 9600, 57600, 38400};
+    const unsigned rates[] = {preferred, 115200, 921600, 460800, 230400, 1842000, 3686400, 9600,
+                              57600,     38400,  19200,  4800,   2400,   1200,    600,     300};
     for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
       bool duplicate = false;
       for (size_t j = 0; j < i; ++j) duplicate = duplicate || rates[j] == rates[i];
       if (duplicate) continue;
       if (cancel.load()) break;
+      LOG_INF("MODEM", "UART probe baud=%u", rates[i]);
       uart.end();
       uart.begin(rates[i], SERIAL_8N1, MODEM_RX, MODEM_TX);
       baudRate = rates[i];
-      if (command("AT", "OK", 1500)) return true;
+      if (command("AT", "OK", 1500)) {
+        LOG_INF("MODEM", "UART found baud=%u", baudRate);
+        return true;
+      }
     }
     return false;
-  }
-  bool preferFastBaud() {
-    if (baudRate == 921600) return true;
-    const unsigned previous = baudRate;
-    const bool accepted = command("AT+IPR=921600", "OK", 9000);
-    if (!accepted && terminalSeen) return !cancel.load();  // Explicit rejection leaves the old rate intact.
-    if (cancel.load()) return false;
-    uart.end();
-    uart.begin(921600, SERIAL_8N1, MODEM_RX, MODEM_TX);
-    baudRate = 921600;
-    if (command("AT", "OK", 1500)) {
-      LOG_INF("MODEM", "UART verified baud=%u", baudRate);
-      return true;
-    }
-    // IPR is temporary (AT manual 10.2.3); restore before sending any binary frame.
-    command("AT+IPR=" + String(previous), "OK", 9000, true);
-    return findBaud(previous);
   }
 
   bool uploadFile(const String& command, HalFile& file) {
@@ -204,7 +192,7 @@ void ModemTransport::checkSignal(std::atomic<bool>& cancel) {
   AtSession at(cancel);
   CellularSignal signal = CellularSignal::Unavailable;
   LOG_INF("MODEM", "Checking SIM and LTE registration");
-  if (at.findBaud(sessionBaud) && at.preferFastBaud() && at.command("ATE0", "OK", 1500)) {
+  if (at.findBaud(sessionBaud) && at.command("ATE0", "OK", 1500)) {
     sessionBaud = at.baudRate;
     at.sim = false;
     if (!at.command("AT+CPIN?", "OK", STATUS_TIMEOUT_MS) || !at.sim) {
@@ -292,7 +280,7 @@ NetReply ModemTransport::requestOnce(const VoiceConfig& config, const String& pa
           at.uart.begin(sessionBaud, SERIAL_8N1, MODEM_RX, MODEM_TX);
           ok = at.command("AT", "OK", 1500);
         } else
-          ok = at.findBaud(sessionBaud) && at.preferFastBaud();
+          ok = at.findBaud(sessionBaud) && at.baudRate <= 921600;  // Higher rates are discovery-only.
         state = State::Echo;
         break;
       case State::Echo:
