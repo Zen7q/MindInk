@@ -358,3 +358,20 @@ production modem host tests cover WAV slice framing and existing cancellation.
 Hardware plan: release after >60 seconds, verify one note with both portions;
 retry after a lost part acknowledgment; inspect narrow/landscape journal layout,
 newest-first selection, opening a book at its captured page, and PWR release.
+
+### Compact rows and visible focus (2026-12-13)
+
+The follow-up journal layout reduces padding and date-heading size without
+shrinking title/body fonts. At the shipping 24/29-pixel font advances, row pitch
+is 203 pixels, fitting three complete portrait rows for all current themes.
+Titles still wrap to two lines; a one-line title no longer reserves a blank line
+before its preview. Landscape and larger user fonts retain as many complete rows
+as fit. Existing UiListActivity owns selection and scrolling.
+
+Only the selected entry has a light-gray dithered background and a line beneath
+the last title line. The former vertical selection rule is removed. No new task,
+framebuffer, fonts, allocations or persistent state is introduced. Host checks
+exercise production row geometry and the shared viewport across theme paddings,
+selection follow, title lengths, and book/footer separation. Device checks:
+three portrait entries, clear focus while moving the stick, opening the focused
+note and Back, long titles/book attachments and both landscape orientations.

@@ -7,6 +7,7 @@
 #include <Memory.h>
 #include <Utf8.h>
 
+#include "NotesLayout.h"
 #include "Strings.h"
 #include "TextWrap.h"
 #include "activities/ActivityManager.h"
@@ -419,10 +420,9 @@ void NotesListActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   screen.setContentMarginFromScreen(
       freeink::ui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight + 10), 0, 44, 0});
-  const int smallLine = renderer.getLineHeight(UI_10_FONT_ID) + 4;
-  const int titleLine = renderer.getLineHeight(UI_12_FONT_ID) + 3;
-  const int dateHeight = titleLine + 12;
-  const int pitch = dateHeight + smallLine * 4 + titleLine * 2 + 20;
+  const auto layout = notesRowLayout(renderer.getLineHeight(UI_10_FONT_ID), renderer.getLineHeight(UI_12_FONT_ID));
+  const int smallLine = layout.smallLine, titleLine = layout.titleLine;
+  const int dateHeight = layout.dateHeight, pitch = layout.pitch;
   freeink::ui::ListProps props;
   props.rowProvider = provideRow;
   props.count = ids.size();
@@ -459,6 +459,9 @@ void NotesListActivity::buildScreen(UiScreen& screen) {
   for (int i = 0; i < visible && top + i < int(ids.size()); ++i) {
     const auto& card = cards[i];
     const int y = bounds.y + i * pitch;
+    const bool selected = top + i == nav.selected;
+    if (selected)
+      renderer.fillRectDither(left - 4, y + dateHeight - 3, right - left + 8, pitch - dateHeight - 1, Color::LightGray);
     if (!i || strncmp(card.timestamp.c_str(), cards[i - 1].timestamp.c_str(), 10) != 0) {
       char date[64];
       const unsigned month = card.timestamp.length() >= 10 ? atoi(card.timestamp.c_str() + 5) : 0;
@@ -466,17 +469,17 @@ void NotesListActivity::buildScreen(UiScreen& screen) {
         snprintf(date, sizeof(date), "%u %s", unsigned(atoi(card.timestamp.c_str() + 8)), I18N.get(months[month - 1]));
       else
         snprintf(date, sizeof(date), "%s", tr(STR_NOTES_NO_DATE));
-      drawShort(renderer, UI_12_FONT_ID, left, y, right - left, date, EpdFontFamily::BOLD);
-      const int lineX = left + renderer.getTextWidth(UI_12_FONT_ID, date, EpdFontFamily::BOLD) + 16;
-      if (lineX < right) renderer.drawLine(lineX, y + titleLine / 2, right, y + titleLine / 2);
+      drawShort(renderer, UI_10_FONT_ID, left, y, right - left, date, EpdFontFamily::BOLD);
+      const int lineX = left + renderer.getTextWidth(UI_10_FONT_ID, date, EpdFontFamily::BOLD) + 16;
+      if (lineX < right) renderer.drawLine(lineX, y + smallLine / 2, right, y + smallLine / 2);
     }
     const int rowY = y + dateHeight;
     const char* time = strrchr(card.timestamp.c_str(), ' ');
     drawShort(renderer, UI_10_FONT_ID, left, rowY, gutter - 8, time ? time + 1 : "—");
-    renderer.drawLine(rule, rowY, rule, y + pitch - 14, top + i == nav.selected ? 4 : 1, true);
     drawShort(renderer, UI_10_FONT_ID, content, rowY, width, card.category.c_str());
     char line[256];
     size_t at = 0;
+    int titleRows = 0;
     LabelMeasure titleMeasure{renderer, UI_12_FONT_ID, EpdFontFamily::BOLD};
     for (int row = 0; row < 2 && card.title[at]; ++row) {
       const size_t next = nextLine(card.title.c_str(), at, line, sizeof(line), width, measureLabel, &titleMeasure);
@@ -487,9 +490,12 @@ void NotesListActivity::buildScreen(UiScreen& screen) {
         if (length + 4 < sizeof(line)) memcpy(line + length, "…", 4);
       }
       drawShort(renderer, UI_12_FONT_ID, content, rowY + smallLine + row * titleLine, width, line, EpdFontFamily::BOLD);
+      ++titleRows;
     }
     at = 0;
-    const int bodyY = rowY + smallLine + 2 * titleLine + 3;
+    const int titleBottom = rowY + smallLine + std::max(1, titleRows) * titleLine;
+    if (selected) renderer.drawLine(content, titleBottom + 2, right, titleBottom + 2);
+    const int bodyY = titleBottom + 8;
     for (int row = 0; row < 2 && card.body[at]; ++row) {
       const size_t next = nextLine(card.body.c_str(), at, line, sizeof(line) - 4, width, measure, &renderer);
       if (next <= at) break;
