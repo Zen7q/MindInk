@@ -375,3 +375,22 @@ exercise production row geometry and the shared viewport across theme paddings,
 selection follow, title lengths, and book/footer separation. Device checks:
 three portrait entries, clear focus while moving the stick, opening the focused
 note and Back, long titles/book attachments and both landscape orientations.
+
+### Open-note journal view (2026-12-13)
+
+Opened notes use a larger existing title font (Noto Sans18 in portrait, UI12 in
+landscape; Noto Sans14 for OMIT_FONTS builds), readable UI12 body text, and a
+scroll indicator. Title height and body viewport share one geometry contract.
+Only the linked book title appears beneath the note heading. Per the final user
+choice, there is no cover, author/page panel or bottom attachment block; more
+space belongs to the text. Cover-thumbnail generation is no longer invoked when
+opening/updating a note. The immutable captured book/page remains intact and the
+existing OK Actions > Open book page still opens it. Input and delete/retry flows
+are unchanged; pending/recording screens retain their existing behavior.
+
+No new font assets, tasks, framebuffer or persistent state are added. The existing
+bounded full-text PSRAM allocation remains. Host geometry checks cover title
+lengths, linked/unlinked notes, portrait/landscape, and the last visible body line.
+Device plan: read and scroll a long note, Back to the correct list selection,
+linked title without cover, OK Actions > Open book page, missing book file,
+plain note using the extra text space, and font/orientation changes.

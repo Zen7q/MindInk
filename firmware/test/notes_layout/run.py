@@ -11,7 +11,27 @@ source = r"""
 #include <utility>
 #include <components/lists/list.h>
 #include "NotesLayout.h"
+#include "NoteDetailLayout.h"
 int main() {
+  for (int height : {480, 800}) {
+    const int maximum = height == 800 ? 3 : 2;
+    for (int rows = 1; rows <= maximum; ++rows) {
+      const int titleHeight = height == 800 ? 51 : 29;
+      const auto plain = mindos::noteDetailLayout(height, 24, titleHeight, rows, false);
+      const auto linked = mindos::noteDetailLayout(height, 24, titleHeight, rows, true);
+      assert(plain.timestampY + 24 < plain.categoryY);
+      assert(plain.categoryY + 24 < plain.titleY);
+      assert(linked.titleY + rows*linked.titleLine <= linked.bookY);
+      assert(linked.bookY + 24 < linked.bodyY);
+      assert(plain.bodyY < linked.bodyY && linked.bodyY + 2*34 <= linked.bodyBottom);
+      for (const auto layout : {plain, linked}) {
+        const int visible = (layout.bodyBottom - layout.bodyY + 5) / 34;
+        assert(visible >= 2);
+        assert(layout.bodyY + (visible-1)*34 + 29 <= layout.bodyBottom);
+        assert(layout.bodyY + visible*34 + 29 > layout.bodyBottom);
+      }
+    }
+  }
   // Shipping Ubuntu 10/12 advanceY values, across all current theme top paddings.
   const auto row = mindos::notesRowLayout(24, 29);
   for (int top : {5, 10, 13}) {

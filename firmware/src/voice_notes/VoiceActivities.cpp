@@ -1,8 +1,6 @@
 #if FREEINK_DEVICE_WS397
 #include "VoiceActivities.h"
 
-#include <Bitmap.h>
-#include <Epub.h>
 #include <HalStorage.h>
 #include <Memory.h>
 #include <Utf8.h>
@@ -57,9 +55,6 @@ void drawShort(GfxRenderer& renderer, int font, int x, int y, int width, const c
   }
   renderer.drawText(font, x, y, line, true, style);
 }
-int measureTitle(const char* text, void* context) {
-  return static_cast<GfxRenderer*>(context)->getTextWidth(UI_12_FONT_ID, text, EpdFontFamily::BOLD);
-}
 void drawVoiceStatus(GfxRenderer& renderer, const char* label) {
   int width = 0;
   int scale = 768;
@@ -95,7 +90,6 @@ void VoiceActivity::onEnter() {
   itemState = VoiceService::instance().noteState(id);
   if (itemState == VoiceState::Done) {
     RenderLock lock;
-    ensureCover();
     ensureBody();
   }
   waitingAt = millis();
@@ -144,11 +138,7 @@ void VoiceActivity::loop() {
     }
     const String previousTitle = note.title;
     const bool previousLinked = !note.book.title.empty();
-    const auto previousCover = note.book.cover;
-    const auto previousPath = note.book.path;
     note = service.noteCard(id);
-    if (note.book.path == previousPath && !previousCover.empty() && Storage.exists(previousCover.c_str()))
-      note.book.cover = previousCover;
     String updated = note.state == VoiceState::Done ? std::move(note.body) : service.content(id);
     const auto updatedState = service.noteState(id);
     if (body != updated || itemState != updatedState) {
@@ -164,7 +154,6 @@ void VoiceActivity::loop() {
       scroll = 0;
     }
     if (itemState == VoiceState::Done) {
-      ensureCover();
       ensureBody();
     }
     if (note.title != previousTitle || previousLinked != !note.book.title.empty()) layoutDirty = true;
@@ -186,13 +175,13 @@ void VoiceActivity::loop() {
     const char* message = shownBody();
     while (message[at]) {
       const size_t next =
-          nextLine(message, at, line, sizeof(line), renderer.getScreenWidth() - 40, measureResult, &renderer);
+          nextLine(message, at, line, sizeof(line), renderer.getScreenWidth() - 56, measureResult, &renderer);
       if (next <= at) break;
       at = next;
       if (++lines % 64 == 0) delay(1);
     }
     const int visible =
-        std::max(1, (renderer.getScreenHeight() - bodyTop() - 44) / (renderer.getLineHeight(UI_12_FONT_ID) + 5));
+        std::max(1, (detailLayout().bodyBottom - bodyTop() + 5) / (renderer.getLineHeight(UI_12_FONT_ID) + 5));
     maxScroll = std::max(0, lines - visible);
     scroll = std::min(scroll, maxScroll);
   }
@@ -290,27 +279,33 @@ void VoiceActivity::ensureBody() {
   fullBody = std::move(data);
   fullBodyId = id;
 }
-void VoiceActivity::ensureCover() {
-  if (note.book.path.empty() || note.book.title.empty() ||
-      (!note.book.cover.empty() && Storage.exists(note.book.cover.c_str())))
-    return;
-  auto book = makeUniqueNoThrow<Epub>(note.book.path, "/.crosspoint");
-  if (book && book->generateThumbBmpFromSource(82)) note.book.cover = book->getThumbBmpPath(82);
+int VoiceActivity::titleFont() const {
+#ifdef OMIT_FONTS
+  return NOTOSANS_14_FONT_ID;
+#else
+  return renderer.getScreenHeight() > renderer.getScreenWidth() ? NOTOSANS_18_FONT_ID : UI_12_FONT_ID;
+#endif
 }
-int VoiceActivity::bodyTop() const {
-  int y = 100;
+int VoiceActivity::titleRows() const {
   char line[256];
   size_t at = 0;
-  for (int i = 0; i < 3 && note.title[at]; ++i) {
+  int rows = 0;
+  LabelMeasure measure{renderer, titleFont(), EpdFontFamily::BOLD};
+  const int maximum = renderer.getScreenHeight() > renderer.getScreenWidth() ? 3 : 2;
+  while (rows < maximum && note.title[at]) {
     const size_t next =
-        nextLine(note.title.c_str(), at, line, sizeof(line), renderer.getScreenWidth() - 40, measureTitle, &renderer);
+        nextLine(note.title.c_str(), at, line, sizeof(line), renderer.getScreenWidth() - 40, measureLabel, &measure);
     if (next <= at) break;
     at = next;
-    y += renderer.getLineHeight(UI_12_FONT_ID) + 4;
+    ++rows;
   }
-  if (!note.book.title.empty()) y += 106;
-  return y + 12;
+  return std::max(1, rows);
 }
+NoteDetailLayout VoiceActivity::detailLayout() const {
+  return noteDetailLayout(renderer.getScreenHeight(), renderer.getLineHeight(UI_10_FONT_ID),
+                          renderer.getLineHeight(titleFont()), titleRows(), !note.book.title.empty());
+}
+int VoiceActivity::bodyTop() const { return detailLayout().bodyY; }
 void VoiceActivity::render(RenderLock&&) {
   renderer.clearScreen();
   if (returnToNotes ||
@@ -336,44 +331,32 @@ void VoiceActivity::render(RenderLock&&) {
       renderer.drawText(UI_10_FONT_ID, 28, 82 + i * 42, i == 3 ? text::OPEN_BOOK : actions[i]);
     }
   } else {
-    renderer.drawText(UI_10_FONT_ID, 20, 50, note.timestamp.c_str());
-    drawShort(renderer, UI_10_FONT_ID, 20, 76, renderer.getScreenWidth() - 40, note.category.c_str(),
+    const auto layout = detailLayout();
+    drawShort(renderer, UI_10_FONT_ID, 20, layout.timestampY, renderer.getScreenWidth() - 40, note.timestamp.c_str());
+    drawShort(renderer, UI_10_FONT_ID, 20, layout.categoryY, renderer.getScreenWidth() - 40, note.category.c_str(),
               EpdFontFamily::BOLD);
     char line[256];
     size_t titleAt = 0;
-    int titleY = 100;
-    for (int i = 0; i < 3 && note.title[titleAt]; ++i) {
-      const size_t next = nextLine(note.title.c_str(), titleAt, line, sizeof(line), renderer.getScreenWidth() - 40,
-                                   measureTitle, &renderer);
+    LabelMeasure titleMeasure{renderer, titleFont(), EpdFontFamily::BOLD};
+    for (int i = 0; i < titleRows() && note.title[titleAt]; ++i) {
+      const size_t next = nextLine(note.title.c_str(), titleAt, line, sizeof(line) - 4, renderer.getScreenWidth() - 40,
+                                   measureLabel, &titleMeasure);
       if (next <= titleAt) break;
       titleAt = next;
-      renderer.drawText(UI_12_FONT_ID, 20, titleY, line, true, EpdFontFamily::BOLD);
-      titleY += renderer.getLineHeight(UI_12_FONT_ID) + 4;
-    }
-    if (!note.book.title.empty()) {
-      const int y = titleY + 6;
-      renderer.drawRoundedRect(20, y, renderer.getScreenWidth() - 40, 98, 1, 12, true);
-      bool coverDrawn = false;
-      if (!note.book.cover.empty()) {
-        auto file = Storage.open(note.book.cover.c_str());
-        if (file) {
-          Bitmap bitmap(file);
-          if (bitmap.parseHeaders() == BmpReaderError::Ok) coverDrawn = renderer.drawBitmap(bitmap, 28, y + 6, 52, 82);
-        }
-      }
-      if (!coverDrawn) renderer.drawRect(28, y + 6, 52, 82);
-      drawShort(renderer, UI_10_FONT_ID, 92, y + 8, renderer.getScreenWidth() - 134, note.book.title.c_str(),
+      if (i == titleRows() - 1 && note.title[titleAt]) memcpy(line + strlen(line), "…", 4);
+      drawShort(renderer, titleFont(), 20, layout.titleY + i * layout.titleLine, renderer.getScreenWidth() - 40, line,
                 EpdFontFamily::BOLD);
-      drawShort(renderer, UI_10_FONT_ID, 92, y + 32, renderer.getScreenWidth() - 134, note.book.author.c_str());
-      const String page = String(text::PAGE_LABEL) + note.book.page;
-      renderer.drawText(UI_10_FONT_ID, 92, y + 58, bookMissing ? text::BOOK_MISSING : page.c_str());
     }
+    if (!note.book.title.empty())
+      drawShort(renderer, UI_10_FONT_ID, 20, layout.bookY, renderer.getScreenWidth() - 40,
+                bookMissing ? text::BOOK_MISSING : note.book.title.c_str(), EpdFontFamily::ITALIC);
+
     size_t at = 0;
     int row = 0, y = bodyTop();
     const char* message = waitExpired ? text::WAITING_TIMEOUT : shownBody();
-    while (message[at] && y < renderer.getScreenHeight() - 45) {
+    while (message[at] && y + renderer.getLineHeight(UI_12_FONT_ID) <= layout.bodyBottom) {
       const size_t next =
-          nextLine(message, at, line, sizeof(line), renderer.getScreenWidth() - 40, measureResult, &renderer);
+          nextLine(message, at, line, sizeof(line), renderer.getScreenWidth() - 56, measureResult, &renderer);
       if (next <= at) break;
       at = next;
       if (++row % 64 == 0) delay(1);
@@ -381,7 +364,15 @@ void VoiceActivity::render(RenderLock&&) {
       renderer.drawText(UI_12_FONT_ID, 20, y, line);
       y += renderer.getLineHeight(UI_12_FONT_ID) + 5;
     }
-    renderer.drawText(UI_10_FONT_ID, 20, renderer.getScreenHeight() - 30, text::STICK_HINT);
+    if (maxScroll > 0) {
+      const int railX = renderer.getScreenWidth() - 14;
+      const int railHeight = std::max(1, layout.bodyBottom - layout.bodyY);
+      renderer.drawLine(railX, layout.bodyY, railX, layout.bodyBottom);
+      const int visible = std::max(1, (railHeight + 5) / (renderer.getLineHeight(UI_12_FONT_ID) + 5));
+      const int thumbHeight = std::max(12, railHeight * visible / (maxScroll + visible));
+      const int thumbY = layout.bodyY + (railHeight - thumbHeight) * scroll / maxScroll;
+      renderer.fillRect(railX - 2, thumbY, 5, thumbHeight);
+    }
   }
   renderer.displayBuffer();
 }

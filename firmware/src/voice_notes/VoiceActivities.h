@@ -4,6 +4,7 @@
 
 #include <array>
 
+#include "NoteDetailLayout.h"
 #include "VoiceService.h"
 #include "activities/UiListActivity.h"
 namespace mindos {
@@ -17,7 +18,9 @@ class VoiceActivity final : public Activity {
   const char* shownBody() const;
   bool bookMissing = false;
   int bodyTop() const;
-  void ensureCover();
+  int titleFont() const;
+  int titleRows() const;
+  NoteDetailLayout detailLayout() const;
   bool follow;
   bool returnToNotes = false;
   VoiceState itemState = VoiceState::Idle;
