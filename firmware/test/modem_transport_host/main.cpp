@@ -5,6 +5,20 @@ int main() {
   const String id = "0123456789abcdef0123456789abcdef";
   files["/mindink/ca.pem"] = "TEST CERTIFICATE";
   files["/mindink/notes/" + id + ".wav"] = std::string(8000, 'a');
+  {
+    std::string original(44, 'h');
+    original += "aabbccdd";
+    files["/slice.wav"] = original;
+    RecordingSlice slice("/slice.wav", 2, 4);
+    uint8_t expected[44], got[48];
+    wavHeader(expected, 4);
+    assert(slice && slice.size() == 48);
+    assert(slice.read(got, 1) == 1);
+    assert(slice.read(got + 1, 47) == 47 && !slice.available());
+    assert(memcmp(got, expected, 44) == 0 && memcmp(got + 44, "bbcc", 4) == 0);
+    RecordingSlice invalid("/slice.wav", 7, 4);
+    assert(!invalid);
+  }
   ModemTransport transport;
   VoiceConfig cfg;
   std::atomic<bool> cancel{false};

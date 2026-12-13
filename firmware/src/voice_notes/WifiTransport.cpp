@@ -5,21 +5,22 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 
+#include "RecordingSlice.h"
 #include "Transport.h"
 namespace mindos {
 namespace {
 class MultipartStream final : public Stream {
   String prefix, suffix = "\r\n--MindOSBoundary--\r\n";
-  HalFile file;
+  RecordingSlice file;
   size_t at = 0, length = 0;
   std::atomic<bool>& cancel;
 
  public:
-  MultipartStream(const String& path, const String& metadata, std::atomic<bool>& stop) : cancel(stop) {
+  MultipartStream(const String& path, const String& metadata, const VoiceConfig& config, std::atomic<bool>& stop)
+      : file(path.c_str(), config.uploadOffset, config.uploadBytes), cancel(stop) {
     prefix = "--MindOSBoundary\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n" + metadata +
              "\r\n--MindOSBoundary\r\nContent-Disposition: form-data; name=\"audio\"; "
              "filename=\"note.wav\"\r\nContent-Type: audio/wav\r\n\r\n";
-    file = Storage.open(path.c_str());
     if (file) length = file.size();
   }
   size_t total() const { return prefix.length() + length + suffix.length(); }
@@ -30,9 +31,10 @@ class MultipartStream final : public Stream {
     int result;
     if (at < prefix.length())
       result = prefix[at];
-    else if (at < prefix.length() + length)
-      result = file.read();
-    else
+    else if (at < prefix.length() + length) {
+      uint8_t byte;
+      result = file.read(&byte, 1) == 1 ? byte : -1;
+    } else
       result = suffix[at - prefix.length() - length];
     if (result >= 0) ++at;
     return result;
@@ -118,7 +120,7 @@ NetReply WifiTransport::request(const VoiceConfig& config, const String& path, c
         result.status = http.GET();
       else {
         http.addHeader("Content-Type", "multipart/form-data; boundary=MindOSBoundary");
-        MultipartStream body("/mindink/notes/" + id + ".wav", metadata, cancel);
+        MultipartStream body("/mindink/notes/" + id + ".wav", metadata, config, cancel);
         if (body.valid()) result.status = http.sendRequest("POST", &body, body.total());
       }
       response.used = 0;

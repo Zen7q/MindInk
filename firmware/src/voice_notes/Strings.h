@@ -18,8 +18,8 @@ inline constexpr char UPSTREAM_CREDIT[] =
     "licence. Thank you!";
 inline constexpr char HOME_NOTES[] = "Notes";
 inline constexpr char HOME_ABOUT[] = "About";
-inline constexpr char ABOUT_AUTHOR[] = "Андрій · by BinioDev";
-inline constexpr char NOTES[] = "Нотатки";
+inline constexpr char ABOUT_AUTHOR[] = "by BinioDev";
+inline constexpr char NOTES[] = "Notes";
 inline constexpr char RECORDING[] = "Слухаю";
 inline constexpr char PROCESSING[] = "Обробляю…";
 inline constexpr char WAITING_TIMEOUT[] = "Немає відповіді. Запис збережено. Можна повторити пізніше.";

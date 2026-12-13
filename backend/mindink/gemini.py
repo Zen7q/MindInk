@@ -57,7 +57,9 @@ class Gemini:
             raise ValueError("Empty Gemini response")
         return schema.model_validate_json(result.text) if schema else result.text.strip()
 
-    async def transcribe(self, data: bytes, mime: str, language_hint: str = "uk") -> str:
+    async def transcribe(
+        self, data: bytes, mime: str, language_hint: str = "uk", allow_silence: bool = False
+    ) -> str:
         language = {"uk": "Ukrainian", "en": "English", "pl": "Polish", "ru": "Russian"}.get(
             language_hint, "Ukrainian"
         )
@@ -69,6 +71,8 @@ class Gemini:
             "Return only transcription; return [NO_SPEECH] if there is no speech.",
             types.Part.from_bytes(data=data, mime_type=mime),
         )
+        if text == "[NO_SPEECH]" and allow_silence:
+            return ""
         if text == "[NO_SPEECH]" or len(text) > 20000:
             raise ValueError("No speech or transcript too long")
         return text

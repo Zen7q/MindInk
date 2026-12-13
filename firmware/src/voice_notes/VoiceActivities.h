@@ -41,9 +41,9 @@ class VoiceActivity final : public Activity {
 };
 class NotesListActivity final : public UiListActivity {
   std::vector<String> ids;
-  static constexpr int CARD_PITCH = 170;
   std::array<NoteCard, 6> cards;
   int cachedTop = -1;
+  int cachedVisible = -1;
   static void provideRow(void*, uint16_t index, freeink::ui::ListItem& row);
   uint32_t version = 0, captureWaitAt = 0;
   const bool followCapture;
@@ -61,6 +61,7 @@ class NotesListActivity final : public UiListActivity {
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   const char* headerTitle() const override;
+  void drawFooter() override;
 };
 class HelpActivity final : public Activity {
   StrId title, body;

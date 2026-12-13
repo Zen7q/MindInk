@@ -224,8 +224,10 @@ void VoiceService::capture() {
   bool ok = file && file.write(header, sizeof(header)) == sizeof(header);
   const uint32_t start = millis();
   const uint32_t seconds = std::min(config.recordSeconds, MAX_RECORD_SECONDS);
-  const uint32_t maximumBytes = seconds * SAMPLE_RATE * 2;
-  while (ok && bytes < maximumBytes && !stopCapture.load() && !stopping.load() && millis() - start < seconds * 1000) {
+  // RIFF/FAT32 size, not elapsed time, bounds an untimed recording.
+  const uint32_t maximumBytes = seconds ? seconds * SAMPLE_RATE * 2 : 0xffffffc0u;
+  while (ok && bytes < maximumBytes && !stopCapture.load() && !stopping.load() &&
+         (!seconds || millis() - start < seconds * 1000)) {
     const int n = audio.read(data, std::min(sizeof(data), size_t(maximumBytes - bytes)));
     if (audio.droppedFrames()) {
       ok = false;
@@ -248,9 +250,12 @@ void VoiceService::capture() {
   }
   state = VoiceState::Finalizing;
   wavHeader(header, bytes);
-  ok = ok && file.seek(0) && file.write(header, sizeof(header)) == sizeof(header);
-  file.flush();
-  file.close();
+  if (file) {
+    ok = ok && file.seek(0) && file.write(header, sizeof(header)) == sizeof(header);
+    file.flush();
+    file.close();
+  } else
+    ok = false;
   if (bytes < SAMPLE_RATE * 2 * MIN_RECORD_MS / 1000) {
     Storage.remove(pathFor(id, ".wav").c_str());
     Storage.remove(pathFor(id, ".json").c_str());
@@ -391,7 +396,34 @@ void VoiceService::network() {
         }
         return reply;
       };
-      auto result = request(path, polling);
+      NetReply result;
+      uint32_t recordingBytes = 0;
+      if (!polling) {
+        auto audio = Storage.open(pathFor(id, ".wav").c_str());
+        if (audio && audio.size() > 44) recordingBytes = audio.size() - 44;
+      }
+      constexpr uint32_t PART_BYTES = 60 * SAMPLE_RATE * 2;
+      if (!polling && recordingBytes > PART_BYTES) {
+        const uint32_t count = 1 + (recordingBytes - 1) / PART_BYTES;
+        for (uint32_t part = 0; part < count && !cancelNetwork.load();) {
+          config.uploadOffset = part * PART_BYTES;
+          config.uploadBytes = std::min(PART_BYTES, recordingBytes - config.uploadOffset);
+          result = request("/api/v1/recordings/" + id + "/parts/" + String(part) + "?bytes=" + String(recordingBytes) +
+                               "&display=1&inline=1",
+                           false);
+          if (part == count - 1) break;
+          JsonDocument ack;
+          if (result.status != 200 || deserializeJson(ack, result.body) || String(ack["status"] | "") != "part") break;
+          const uint32_t next = ack["next_part"] | 0u;
+          if (next <= part || next >= count) {
+            result = {};
+            break;
+          }
+          part = next;
+        }
+        config.uploadOffset = config.uploadBytes = 0;
+      } else
+        result = request(path, polling);
       if (cancelNetwork.load()) {
         networkBusy = false;
         radio.releaseBackground();

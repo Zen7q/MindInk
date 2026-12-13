@@ -70,6 +70,33 @@ def create_app(settings: Settings | None = None, gemini=None) -> FastAPI:
             raise HTTPException(422, "Invalid metadata or idempotency UUID") from None
         return await submit(request, "note", data, mime, note_id=note_id, metadata=metadata)
 
+    @app.post("/api/v1/recordings/{note_id}/parts/{ordinal}")
+    async def recording_part(
+        note_id: str, ordinal: int, request: Request, total: int = Query(alias="bytes")
+    ):
+        data, mime, _ = await upload(request, settings.max_upload_bytes)
+        if audio_mime(data, mime) != "audio/wav":
+            raise HTTPException(422, "Recording parts must be PCM WAV")
+        try:
+            note_id = UUID(note_id).hex
+            raw = getattr(request.state, "voice_metadata", "{}")
+            value = VoiceMetadata.model_validate_json(raw)
+            metadata = value.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+            next_part, digest = await asyncio.to_thread(
+                request.app.state.processor.recordings.put, note_id, ordinal, total, data, metadata
+            )
+        except IdentityConflict:
+            raise HTTPException(409, "Recording identity conflict") from None
+        except QueueFull:
+            raise HTTPException(503, "Recording queue full") from None
+        except (ValueError, ValidationError):
+            raise HTTPException(422, "Invalid recording part or metadata") from None
+        if digest is None:
+            return {"status": "part", "next_part": next_part}
+        metadata["_recording"] = note_id
+        metadata["_recording_hash"] = digest
+        return await submit(request, "note", mime="audio/wav", note_id=note_id, metadata=metadata)
+
     @app.post("/api/v1/query", response_model=QueryReply | Queued)
     async def query(request: Request):
         content_type = request.headers.get("content-type", "").split(";", 1)[0]

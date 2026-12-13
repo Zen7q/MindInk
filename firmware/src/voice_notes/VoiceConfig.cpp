@@ -33,7 +33,7 @@ bool VoiceConfig::load() {
   JsonObject values = doc["settings"];
   transport = static_cast<TransportKind>(constrain(values["transport"] | int(transport), 0, 2));
   resultSeconds = constrain(values["result_timeout"] | 20, 0, 300);
-  recordSeconds = constrain(values["record_seconds"] | 60, 1, int(MAX_RECORD_SECONDS));
+  recordSeconds = constrain(values["record_limit_seconds"] | 0, 0, int(MAX_RECORD_SECONDS));
   gain = constrain(values["mic_gain"] | 2, 0, 7);
   adcVolume = constrain(values["adc_volume"] | 200, 0, 255);
   minimumMv = constrain(values["minimum_mv"] | 3500, 3300, 4100);
@@ -45,7 +45,7 @@ bool VoiceConfig::savePublic() const {
   JsonDocument doc;
   doc["transport"] = int(transport);
   doc["result_timeout"] = resultSeconds;
-  doc["record_seconds"] = recordSeconds;
+  doc["record_limit_seconds"] = recordSeconds;
   doc["mic_gain"] = gain;
   doc["adc_volume"] = adcVolume;
   doc["minimum_mv"] = minimumMv;

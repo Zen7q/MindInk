@@ -89,6 +89,17 @@ class JobStore:
             row = db.execute("SELECT * FROM jobs WHERE id=?", (key,)).fetchone()
         return dict(row) if row else None
 
+    def recording_job_exists(self, note_id: str) -> bool:
+        with self.connect() as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM jobs WHERE note_id=? AND json_valid(metadata) "
+                    "AND json_extract(metadata,'$._recording')=?",
+                    (note_id, note_id),
+                ).fetchone()
+                is not None
+            )
+
     def update(self, key: str, **fields):
         allowed = {
             "transcript",
@@ -186,7 +197,12 @@ def nothing_found(query: str) -> str:
 
 class Processor:
     def __init__(self, settings, store, gemini, vault, index):
+        from .recordings import Recordings
+
         self.settings, self.store, self.gemini = settings, store, gemini
+        self.recordings = Recordings(
+            settings.queue_path, settings.queue_max_jobs, store.recording_job_exists
+        )
         self.vault, self.index = vault, index
         self.wake = asyncio.Event()
         self.index_wake = asyncio.Event()
@@ -204,6 +220,30 @@ class Processor:
             try:
                 metadata = json.loads(job["metadata"] or "{}")
                 transcript = job["transcript"] or job["text"]
+                recording = metadata.pop("_recording", None)
+                metadata.pop("_recording_hash", None)
+                if recording and not transcript:
+                    # Checkpoint each minute before proceeding; retries never retranscribe completed parts.
+                    count = await asyncio.to_thread(self.recordings.count, recording)
+                    texts = []
+                    for ordinal in range(count):
+                        part = await asyncio.to_thread(self.recordings.part, recording, ordinal)
+                        text = part["transcript"]
+                        if text is None:
+                            text = await self.gemini.transcribe(
+                                part["audio"],
+                                "audio/wav",
+                                language_hint=metadata.get("language_hint", "uk"),
+                                allow_silence=True,
+                            )
+                            await asyncio.to_thread(
+                                self.recordings.checkpoint, recording, ordinal, text
+                            )
+                        texts.append(text)
+                    transcript = "\n".join(texts)
+                    if not transcript.strip():
+                        raise ValueError("No speech in recording")
+                    await asyncio.to_thread(self.store.update, key, transcript=transcript)
                 if job["kind"] == "note" and not transcript and not job["plan"]:
                     folders = await asyncio.to_thread(self.vault.folders)
                     organized = await self.gemini.audio_note(

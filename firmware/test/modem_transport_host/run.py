@@ -11,7 +11,9 @@ original = '#include "../voice_notes/Transport.h"'
 assert source.count(original) == 1
 with tempfile.TemporaryDirectory(prefix="mindink-modem-") as temp:
     temp = Path(temp)
-    (temp / "TransportUnderTest.cpp").write_text(source.replace(original, '#include "Fake.h"'))
+    source = source.replace(original, '#include "Fake.h"')
+    source = source.replace('../voice_notes/RecordingSlice.h', str(firmware / 'src/voice_notes/RecordingSlice.h'))
+    (temp / "TransportUnderTest.cpp").write_text(source)
     executable = temp / "test"
     subprocess.run([
         os.environ.get("CXX", "clang++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",

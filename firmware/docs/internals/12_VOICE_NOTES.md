@@ -321,3 +321,40 @@ the cause of every reported recognition error. Gain remains unchanged pending
 further samples; no clipping/quality fix is claimed. Temporary one-shot server
 capture was disabled after collecting the sample. Private audio is not committed.
 The host-only scripts/audio_audit.py reports numeric levels for further diagnosis.
+
+## Journal layout and untimed capture (2026-12-13)
+
+Notes uses dated journal rows: time in a left gutter, category, two title lines,
+two preview lines, and an optional book/page footer. The selected row has a thick
+vertical rule. Existing UiListActivity owns input and viewport; the six-card cache
+is refreshed on revision, viewport or visible-row-count changes. Metrics and font
+line heights determine row geometry. No framebuffer, task or font is added.
+About shows only `by BinioDev`.
+
+Capture defaults to no elapsed-time cutoff. `record_limit_seconds=0` means hold
+PWR until release; optional 10–60 second limits remain in Voice Settings. The old
+`record_seconds` cap is intentionally not migrated. Audio is streamed to SD using
+the existing 4096-byte buffer. SD write failure, device shutdown, and RIFF/FAT32's
+32-bit file bound still stop capture; this is not infinite storage.
+
+Recordings over 60 seconds use authenticated, sequential, idempotent minute-sized
+WAV parts. Each transport reads an upload window of the existing WAV with a
+44-byte synthetic header; no full-recording copy enters RAM. The modem's existing
+bounded frame transfer/cancellation protocol is unchanged. The backend checkpoints
+parts in SQLite, validates offsets, sizes, metadata and content identity, then
+creates one durable note job. Duplicate parts resume at the next missing part.
+Unsubmitted uploads expire after seven inactive days; successful replay refreshes
+retention. Uploads already owned by a durable job never expire through this path.
+Transcription is checkpointed per minute and audio for that part is released only
+after its transcript is durable. One organization pass chooses a category against
+existing folders for the combined transcript. Short recordings keep the existing
+one-call path. The API request limit stays 2 MiB; existing books/query behavior
+is unchanged. Long recordings need the matching backend; an older server rejects
+the new route and the local WAV remains available for retry. Provider/context,
+disk-space and network limitations still apply; long LTE uploads are not instant.
+
+Checks: backend replay/conflict/gap/restart and partial transcription recovery;
+production modem host tests cover WAV slice framing and existing cancellation.
+Hardware plan: release after >60 seconds, verify one note with both portions;
+retry after a lost part acknowledgment; inspect narrow/landscape journal layout,
+newest-first selection, opening a book at its captured page, and PWR release.

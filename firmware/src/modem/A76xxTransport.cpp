@@ -4,6 +4,7 @@
 #include <Logging.h>
 #include <mbedtls/sha256.h>
 
+#include "../voice_notes/RecordingSlice.h"
 #include "../voice_notes/Transport.h"
 #include "AtParser.h"
 #include "CellularSignal.h"
@@ -337,7 +338,8 @@ NetReply ModemTransport::requestOnce(const VoiceConfig& config, const String& pa
         break;
       }
       case State::Upload: {
-        auto audio = poll ? HalFile{} : Storage.open(("/mindink/notes/" + id + ".wav").c_str());
+        RecordingSlice audio(poll ? "" : ("/mindink/notes/" + id + ".wav").c_str(), config.uploadOffset,
+                             config.uploadBytes);
         auto combined = Storage.open("/mindink/modem-upload.tmp", O_WRONLY | O_CREAT | O_TRUNC);
         const String prefix = "--MindOSBoundary\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n" +
                               metadata +
@@ -375,7 +377,6 @@ NetReply ModemTransport::requestOnce(const VoiceConfig& config, const String& pa
           combined.flush();
           combined.close();
         }
-        if (audio) audio.close();
         combined = Storage.open("/mindink/modem-upload.tmp");
         if (ok && combined) {
           at.command("AT+FSCD=\"c:/\"");

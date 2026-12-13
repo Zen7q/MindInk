@@ -416,14 +416,20 @@ void NotesListActivity::provideRow(void*, uint16_t index, freeink::ui::ListItem&
   row.actionValue = index;
 }
 void NotesListActivity::buildScreen(UiScreen& screen) {
-  margins(screen);
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  screen.setContentMarginFromScreen(
+      freeink::ui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight + 10), 0, 44, 0});
+  const int smallLine = renderer.getLineHeight(UI_10_FONT_ID) + 4;
+  const int titleLine = renderer.getLineHeight(UI_12_FONT_ID) + 3;
+  const int dateHeight = titleLine + 12;
+  const int pitch = dateHeight + smallLine * 4 + titleLine * 2 + 20;
   freeink::ui::ListProps props;
   props.rowProvider = provideRow;
   props.count = ids.size();
   props.action = ACTION_ROW;
   props.inputMask = freeink::ui::InputTouch;
   props.labelText = screen.theme().smallText;
-  props.rowHeight = CARD_PITCH;
+  props.rowHeight = pitch;
   props.rowGap = 0;
   props.rowInset = 0;
   props.sidePadding = 0;
@@ -431,46 +437,95 @@ void NotesListActivity::buildScreen(UiScreen& screen) {
   props.scrollIndicatorWidth = 0;
   props.rowStyles.explicitlySet = true;
   syncListViewport(screen, props);
+  props.partialTrailingRow = false;
   screen.list(props);
   const auto bounds = screen.body();
-  const int visible = std::min(6, int(bounds.height / CARD_PITCH));
+  const int visible = std::min(int(cards.size()), int(bounds.height / pitch));
   const int top = nav.top;
-  if (cachedTop != top) {
+  if (cachedTop != top || cachedVisible != visible) {
     for (int i = 0; i < visible && top + i < int(ids.size()); ++i)
       cards[i] = VoiceService::instance().noteCard(ids[top + i], true);
     cachedTop = top;
+    cachedVisible = visible;
   }
   if (ids.empty()) renderer.drawCenteredText(UI_10_FONT_ID, bounds.y + 48, text::EMPTY_NOTES);
+  static constexpr StrId months[] = {StrId::STR_NOTES_MONTH_1,  StrId::STR_NOTES_MONTH_2,  StrId::STR_NOTES_MONTH_3,
+                                     StrId::STR_NOTES_MONTH_4,  StrId::STR_NOTES_MONTH_5,  StrId::STR_NOTES_MONTH_6,
+                                     StrId::STR_NOTES_MONTH_7,  StrId::STR_NOTES_MONTH_8,  StrId::STR_NOTES_MONTH_9,
+                                     StrId::STR_NOTES_MONTH_10, StrId::STR_NOTES_MONTH_11, StrId::STR_NOTES_MONTH_12};
+  const int left = bounds.x + 16, right = bounds.x + bounds.width - 22;
+  const int gutter = std::max(64, renderer.getTextWidth(UI_10_FONT_ID, "00:00") + 14);
+  const int rule = left + gutter, content = rule + 16, width = right - content;
   for (int i = 0; i < visible && top + i < int(ids.size()); ++i) {
     const auto& card = cards[i];
-    const int x = bounds.x + 12, y = bounds.y + i * CARD_PITCH;
-    const int width = bounds.width - 24;
-    renderer.fillRoundedRect(x, y, width, CARD_PITCH - 12, 14, Color::LightGray);
-    if (top + i == nav.selected) renderer.drawRoundedRect(x, y, width, CARD_PITCH - 12, 2, 14, true);
-    const int inset = 18;
-    const int badge = card.book.title.empty() ? 0 : std::min(150, width / 2 - inset);
-    drawShort(renderer, UI_10_FONT_ID, x + inset, y + 12, width - 2 * inset - badge, card.timestamp.c_str());
-    if (!card.book.title.empty()) {
-      renderer.fillRect(x + width - badge - 16, y + 19, 5, 5);
-      drawShort(renderer, UI_10_FONT_ID, x + width - badge - 5, y + 12, badge - 5, card.book.title.c_str());
+    const int y = bounds.y + i * pitch;
+    if (!i || strncmp(card.timestamp.c_str(), cards[i - 1].timestamp.c_str(), 10) != 0) {
+      char date[64];
+      const unsigned month = card.timestamp.length() >= 10 ? atoi(card.timestamp.c_str() + 5) : 0;
+      if (month >= 1 && month <= 12)
+        snprintf(date, sizeof(date), "%u %s", unsigned(atoi(card.timestamp.c_str() + 8)), I18N.get(months[month - 1]));
+      else
+        snprintf(date, sizeof(date), "%s", tr(STR_NOTES_NO_DATE));
+      drawShort(renderer, UI_12_FONT_ID, left, y, right - left, date, EpdFontFamily::BOLD);
+      const int lineX = left + renderer.getTextWidth(UI_12_FONT_ID, date, EpdFontFamily::BOLD) + 16;
+      if (lineX < right) renderer.drawLine(lineX, y + titleLine / 2, right, y + titleLine / 2);
     }
-    drawShort(renderer, UI_10_FONT_ID, x + inset, y + 38, width - 2 * inset, card.category.c_str());
-    drawShort(renderer, UI_12_FONT_ID, x + inset, y + 65, width - 2 * inset, card.title.c_str(), EpdFontFamily::BOLD);
+    const int rowY = y + dateHeight;
+    const char* time = strrchr(card.timestamp.c_str(), ' ');
+    drawShort(renderer, UI_10_FONT_ID, left, rowY, gutter - 8, time ? time + 1 : "—");
+    renderer.drawLine(rule, rowY, rule, y + pitch - 14, top + i == nav.selected ? 4 : 1, true);
+    drawShort(renderer, UI_10_FONT_ID, content, rowY, width, card.category.c_str());
     char line[256];
     size_t at = 0;
-    for (int row = 0; row < 2 && card.body[at]; ++row) {
-      const size_t next = nextLine(card.body.c_str(), at, line, sizeof(line), width - 2 * inset, measure, &renderer);
+    LabelMeasure titleMeasure{renderer, UI_12_FONT_ID, EpdFontFamily::BOLD};
+    for (int row = 0; row < 2 && card.title[at]; ++row) {
+      const size_t next = nextLine(card.title.c_str(), at, line, sizeof(line), width, measureLabel, &titleMeasure);
       if (next <= at) break;
       at = next;
-      if (row == 1 && card.body[at]) {
+      if (row == 1 && card.title[at]) {
         const size_t length = strlen(line);
         if (length + 4 < sizeof(line)) memcpy(line + length, "…", 4);
-        drawShort(renderer, UI_10_FONT_ID, x + inset, y + 101 + row * 24, width - 2 * inset, line);
-      } else
-        renderer.drawText(UI_10_FONT_ID, x + inset, y + 101 + row * 24, line);
+      }
+      drawShort(renderer, UI_12_FONT_ID, content, rowY + smallLine + row * titleLine, width, line, EpdFontFamily::BOLD);
     }
+    at = 0;
+    const int bodyY = rowY + smallLine + 2 * titleLine + 3;
+    for (int row = 0; row < 2 && card.body[at]; ++row) {
+      const size_t next = nextLine(card.body.c_str(), at, line, sizeof(line) - 4, width, measure, &renderer);
+      if (next <= at) break;
+      at = next;
+      if (row == 1 && card.body[at]) memcpy(line + strlen(line), "…", 4);
+      drawShort(renderer, UI_10_FONT_ID, content, bodyY + row * smallLine, width, line);
+    }
+    if (!card.book.title.empty()) {
+      renderer.fillRect(content, bodyY + 2 * smallLine + 9, 6, 6);
+      char page[32];
+      snprintf(page, sizeof(page), tr(STR_NOTES_PAGE_FORMAT), unsigned(card.book.page));
+      const int pageWidth = renderer.getTextWidth(UI_10_FONT_ID, page);
+      drawShort(renderer, UI_10_FONT_ID, content + 14, bodyY + 2 * smallLine + 3, width - pageWidth - 14,
+                card.book.title.c_str());
+      if (pageWidth < width) renderer.drawText(UI_10_FONT_ID, right - pageWidth, bodyY + 2 * smallLine + 3, page);
+    }
+    renderer.drawLine(left, y + pitch - 2, right, y + pitch - 2);
+  }
+  if (int(ids.size()) > visible && visible > 0) {
+    const int railX = bounds.x + bounds.width - 8;
+    const int railHeight = visible * pitch;
+    renderer.drawLine(railX, bounds.y, railX, bounds.y + railHeight);
+    const int thumbHeight = std::max(12, railHeight * visible / int(ids.size()));
+    const int thumbY = bounds.y + (railHeight - thumbHeight) * top / std::max(1, int(ids.size()) - visible);
+    renderer.fillRect(railX - 2, thumbY, 5, thumbHeight);
   }
 }
+void NotesListActivity::drawFooter() {
+  char position[40];
+  const unsigned total = ids.size();
+  const unsigned first = total ? unsigned(nav.top + 1) : 0;
+  const unsigned last = std::min(total, unsigned(nav.top + std::max(0, int(nav.drawnRows))));
+  snprintf(position, sizeof(position), "%02u — %02u / %u", first, last, total);
+  renderer.drawText(UI_10_FONT_ID, 16, renderer.getScreenHeight() - 32, position);
+}
+
 void NotesListActivity::activateIndex(int index) {
   if (index < 0 || index >= int(ids.size())) return;
   auto screen = makeUniqueNoThrow<VoiceActivity>(renderer, mappedInput, ids[index], false);
@@ -506,7 +561,7 @@ const char* VoiceSettingsActivity::headerTitle() const { return text::VOICE_SETT
 void VoiceSettingsActivity::buildScreen(UiScreen& screen) {
   values = {text::TRANSPORT_NAMES[int(value.transport)],
             std::to_string(value.resultSeconds),
-            std::to_string(value.recordSeconds),
+            value.recordSeconds ? std::to_string(value.recordSeconds) : tr(STR_NOTES_NO_TIMER),
             std::to_string(value.gain * 6) + " dB",
             std::to_string(value.adcVolume),
             std::to_string(value.minimumMv),
@@ -539,7 +594,7 @@ void VoiceSettingsActivity::activateIndex(int index) {
       break;
     case 2:
       value.recordSeconds =
-          value.recordSeconds >= MAX_RECORD_SECONDS ? 10 : std::min(MAX_RECORD_SECONDS, value.recordSeconds + 10);
+          value.recordSeconds >= MAX_RECORD_SECONDS ? 0 : std::min(MAX_RECORD_SECONDS, value.recordSeconds + 10);
       break;
     case 3:
       value.gain = (value.gain + 1) % 8;

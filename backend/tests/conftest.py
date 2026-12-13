@@ -33,7 +33,7 @@ class FakeGemini:
         self.check("audio_note")
         return AudioNote(transcript="Запам'ятай: ключі лежать на ґанку.", plan=self.plan)
 
-    async def transcribe(self, data, mime, language_hint="uk"):
+    async def transcribe(self, data, mime, language_hint="uk", allow_silence=False):
         self.check("transcribe")
         return "Запам'ятай: ключі лежать на ґанку."
 

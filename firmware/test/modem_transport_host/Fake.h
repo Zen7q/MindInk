@@ -45,6 +45,11 @@ struct HalFile {
   HalFile(std::string p, bool v) : path(std::move(p)), valid(v) {}
   explicit operator bool() const { return valid; }
   size_t size() { return valid ? files[path].size() : 0; }
+  bool seek(size_t offset) {
+    if (!valid || offset > size()) return false;
+    pos = offset;
+    return true;
+  }
   int available() const { return valid && pos < files[path].size(); }
   int read(void* b, size_t n) {
     if (!valid) return -1;
@@ -157,6 +162,7 @@ inline constexpr int MODEM_RX = 43, MODEM_TX = 44, MODEM_PWREN = -1;
 inline constexpr unsigned RESPONSE_TIMEOUT_MS = 15000, MAX_RESULT_BYTES = 16384;
 struct VoiceConfig {
   String baseUrl = "https://example.test", apiKey = "test-key", apn = "internet", caFile = "/mindink/ca.pem";
+  uint32_t uploadOffset = 0, uploadBytes = 0;
 };
 struct NetReply {
   int status = 0;
