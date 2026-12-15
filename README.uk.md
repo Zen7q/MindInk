@@ -55,7 +55,7 @@
 
 ## Реальний прототип
 
-<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt="Надворі"><br>Надворі</td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt="Режим читання"><br>Режим читання</td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt="Екран About"><br>Екран About</td></tr></table>
+<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt=""><br></td></tr></table>
 
 <sub>Справжні фото пристрою.</sub>
 
