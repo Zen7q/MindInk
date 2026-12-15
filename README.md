@@ -31,7 +31,7 @@
 
 Hold **PWR**, speak, release. MindInk turns your thoughts into organized Markdown notes in your Obsidian vault, then brings the result back to its e-ink screen.
 
-Voice capture is the heart of the project. Book reading is a useful extra, built on **CrossPoint Reader**.
+Voice capture is the heart of the project. Book reading is a useful extra.
 
 > [!NOTE]
 > **Working prototype, actively being refined.** AI notes already work and are being tested and optimized for better recognition and faster responses. Long recordings without a fixed timer are implemented and still being tested; storage, battery, network and AI service limits apply.
@@ -52,13 +52,12 @@ Voice capture is the heart of the project. Book reading is a useful extra, built
 - **Reading context:** capture a thought while reading and link it to that book and its saved page.
 - **An optional e-reader:** book library, reading progress and a return-to-page action from linked notes.
 
-Gemini processing needs internet access and sends audio to Google. The vault and queue stay on your own server.
 
 ## The real prototype
 
-<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt="Outdoors"><br>Outdoors</td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt="Reading mode"><br>Reading mode</td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt="About screen"><br>About screen</td></tr></table>
+<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt=""><br></td></tr></table>
 
-<sub>Real photos from earlier firmware builds; the current Notes interface has evolved since these shots.</sub>
+<sub>Real photos of the device.</sub>
 
 ## What is being polished
 
@@ -100,6 +99,6 @@ The prototype uses a 3.97-inch, 800 × 480 e-paper board with ES8311 audio and a
 
 ---
 
-Built by **BinioDev**. Reader foundations come from [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) and its FreeInk SDK; credit and original notices belong to their authors. See [third-party licenses](THIRD_PARTY_LICENSES.md).
+Built by **BinioDev**. Reader foundations come from [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)
 
-[Blog](https://blog.a-binio.dev) · [Report an issue](https://github.com/Zen7q/MindInk/issues)
+[Blog](https://a-binio.dev/posts/rust) · [Report an issue](https://github.com/Zen7q/MindInk/issues)

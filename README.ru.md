@@ -31,7 +31,7 @@
 
 Удерживай **PWR**, говори и отпусти кнопку. MindInk превращает мысли в упорядоченные Markdown-заметки в хранилище Obsidian и показывает результат на e-ink экране.
 
-Голосовые заметки — основное назначение проекта. Чтение книг — полезная дополнительная функция на базе **CrossPoint Reader**.
+Голосовые заметки — основное назначение проекта. Чтение книг — полезная дополнительная функция.
 
 > [!NOTE]
 > **Рабочий прототип, который активно дорабатывается.** AI-заметки уже работают, тестируются и оптимизируются для более точного распознавания и быстрых ответов. Длительная запись без фиксированного таймера реализована и ещё тестируется; действуют ограничения памяти, батареи, сети и AI-сервиса.
@@ -52,13 +52,12 @@
 - **Контекст чтения:** мысль, записанная во время чтения, связывается с книгой и сохранённой страницей.
 - **Дополнительная читалка:** библиотека, прогресс чтения и переход к странице из связанной заметки.
 
-Для Gemini нужен интернет; аудио передаётся Google. Хранилище и очередь остаются на твоём сервере.
 
 ## Настоящий прототип
 
-<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt="На улице"><br>На улице</td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt="Режим чтения"><br>Режим чтения</td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt="Экран About"><br>Экран About</td></tr></table>
+<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt=""><br></td></tr></table>
 
-<sub>Реальные фотографии предыдущих сборок; с тех пор интерфейс Notes изменился.</sub>
+<sub>Реальные фотографии устройства.</sub>
 
 ## Что сейчас дорабатывается
 
@@ -100,6 +99,6 @@ pio run -d firmware -e ws397-modem
 
 ---
 
-Автор — **BinioDev**. Основа читалки — [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) и его FreeInk SDK; благодарность и оригинальные уведомления об авторстве сохранены за их создателями. См. [лицензии сторонних компонентов](THIRD_PARTY_LICENSES.md).
+Автор — **BinioDev**. Основа читалки — [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)
 
-[Блог](https://blog.a-binio.dev) · [Сообщить о проблеме](https://github.com/Zen7q/MindInk/issues)
+[Блог](https://a-binio.dev/posts/rust) · [Сообщить о проблеме](https://github.com/Zen7q/MindInk/issues)

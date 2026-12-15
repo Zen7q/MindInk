@@ -31,7 +31,7 @@
 
 Przytrzymaj **PWR**, powiedz myśl i puść przycisk. MindInk zamienia nagranie w uporządkowaną notatkę Markdown w skarbcu Obsidiana i pokazuje wynik na ekranie e-ink.
 
-Notatki głosowe są głównym celem projektu. Czytanie książek to dodatkowa funkcja oparta na **CrossPoint Reader**.
+Notatki głosowe są głównym celem projektu. Czytanie książek to dodatkowa funkcja.
 
 > [!NOTE]
 > **Działający prototyp, nadal rozwijany.** Notatki AI już działają, są testowane i optymalizowane pod kątem rozpoznawania mowy oraz szybkości odpowiedzi. Długie nagrania bez stałego limitu czasu są zaimplementowane i nadal testowane; obowiązują ograniczenia pamięci, baterii, sieci i usługi AI.
@@ -52,13 +52,12 @@ Notatki głosowe są głównym celem projektu. Czytanie książek to dodatkowa f
 - **Kontekst czytania:** myśl nagrana podczas lektury jest powiązana z książką i zapisaną stroną.
 - **Dodatkowy czytnik:** biblioteka, postęp czytania i powrót do strony z powiązanej notatki.
 
-Gemini wymaga internetu i przesyłania nagrań do Google. Skarbiec oraz kolejka pozostają na własnym serwerze.
 
 ## Prawdziwy prototyp
 
-<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt="Na zewnątrz"><br>Na zewnątrz</td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt="Tryb czytania"><br>Tryb czytania</td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt="Ekran About"><br>Ekran About</td></tr></table>
+<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt=""><br></td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt=""><br></td></tr></table>
 
-<sub>Autentyczne zdjęcia wcześniejszych wersji; obecny interfejs Notes od tego czasu się zmienił.</sub>
+<sub>Prawdziwe zdjęcia urządzenia.</sub>
 
 ## Co teraz dopracowujemy
 
@@ -100,6 +99,6 @@ Prototyp korzysta z płytki z ekranem e-paper 3,97 cala, 800 × 480, kodekiem au
 
 ---
 
-Autor: **BinioDev**. Podstawy czytnika pochodzą z [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) i jego FreeInk SDK; uznanie oraz oryginalne informacje o autorstwie należą do ich twórców. Zobacz [licencje zależności](THIRD_PARTY_LICENSES.md).
+Autor: **BinioDev**. Podstawy czytnika pochodzą z [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)
 
-[Blog](https://blog.a-binio.dev) · [Zgłoś problem](https://github.com/Zen7q/MindInk/issues)
+[Blog](https://a-binio.dev/posts/rust) · [Zgłoś problem](https://github.com/Zen7q/MindInk/issues)
