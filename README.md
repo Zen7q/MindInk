@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a>
+</p>
+
 <div align="center">
 
 
@@ -23,219 +27,79 @@
 
 ---
 
-## What is MindInk
+## An AI voice notebook. With an e-reader built in.
 
-MindInk is a standalone e-ink voice notebook and e-reader built on the
-**Waveshare ESP32-S3-ePaper-3.97** module. Hold a button, say a thought,
-release. The recording is uploaded to your own Raspberry Pi, transcribed,
-filed into the right folder of your Obsidian vault and indexed for search.
-Later you can ask a question by voice and read a short answer on the
-paper-like screen.
+Hold **PWR**, speak, release. MindInk turns your thoughts into organized Markdown notes in your Obsidian vault, then brings the result back to its e-ink screen.
 
-No phone app, no Bluetooth pairing, no notifications. Notes are plain
-Markdown files on hardware you own, and the device is built for focus: one
-screen, one button, one thought at a time.
+Voice capture is the heart of the project. Book reading is a useful extra, built on **CrossPoint Reader**.
 
-Reading books is an additional feature. Capturing and finding your thoughts
-is the main purpose.
+> [!NOTE]
+> **Working prototype, actively being refined.** AI notes already work and are being tested and optimized for better recognition and faster responses. Long recordings without a fixed timer are implemented and still being tested; storage, battery, network and AI service limits apply.
 
-> **Status:** an active hardware project, not a finished consumer appliance.
-> Wi-Fi upload and note creation are tested on the target board. Cellular
-> operation and the full question/answer path on hardware are still being
-> verified (see [Status](#hardware-and-status)).
+<p align="center">
+  <img src="assets/media/prototype-demo.gif" width="320" alt="A short look at the physical prototype in reading mode.">
+  <br><sub>A short look at the physical prototype in reading mode.</sub>
+</p>
 
-> **Privacy:** your vault, index and processing queue live on your Raspberry
-> Pi. Audio and note excerpts needed for Gemini requests are sent to Google,
-> so MindInk is self-hosted, not fully offline.
+## From a thought to a note
 
-## How it works
+1. Hold PWR while speaking; release it to finish.
+2. Your Raspberry Pi receives the recording. Gemini transcribes it, chooses a suitable existing category folder or creates one, and formats the note.
+3. Read the result on MindInk and keep the Markdown file in Obsidian.
 
-```
- ┌────────────┐  Wi-Fi   ┌──────────────────────┐        ┌──────────────┐
- │  MindInk   │ ───────► │   Raspberry Pi       │ ─────► │ Obsidian     │
- │  e-ink     │          │  queue · Gemini      │        │ Markdown     │
- │  device    │ ◄─────── │  ChromaDB index      │        │ vault        │
- └────────────┘  answer  └──────────────────────┘        └──────────────┘
-```
+- **Long recordings:** no fixed recording timer; longer audio is transferred in resumable parts and processed into one note.
+- **Notes that stay yours:** Markdown vault and processing queue on your Pi, with Obsidian LiveSync over Tailscale.
+- **Reading context:** capture a thought while reading and link it to that book and its saved page.
+- **An optional e-reader:** book library, reading progress and a return-to-page action from linked notes.
 
-**Speak → save → find**
+Gemini processing needs internet access and sends audio to Google. The vault and queue stay on your own server.
 
-1. While the device is awake, hold **PWR**, speak, then release to stop.
-2. The recording is kept on the TF card and uploaded over Wi-Fi.
-3. The Pi uses Gemini to transcribe the speech and create a Markdown note in
-   a suitable vault folder, keeping the language of the recording.
-4. Notes are indexed in ChromaDB. Ask a voice question and a short answer
-   based on retrieved notes appears on the e-ink screen.
-5. Open the vault in Obsidian at any time.
+## The real prototype
 
-API failures leave recordings in a durable queue for later attempts.
-"Accepted, processing" means the server received the recording; it does not
-mean a Markdown note has already been saved.
+<table><tr><td align="center"><img src="assets/media/prototype-outdoors.jpg" width="240" alt="Outdoors"><br>Outdoors</td><td align="center"><img src="assets/media/reading-mode.jpg" width="240" alt="Reading mode"><br>Reading mode</td><td align="center"><img src="assets/media/about-prototype.jpg" width="240" alt="About screen"><br>About screen</td></tr></table>
 
-## Features
+<sub>Real photos from earlier firmware builds; the current Notes interface has evolved since these shots.</sub>
 
-| Part | Purpose |
-|---|---|
-| AI voice notes | Microphone recording, transcription, folder selection, tags and Markdown creation |
-| Search and questions | Retrieval over your notes, with short answers based on retrieved material |
-| Raspberry Pi service | Browser setup, separate admin/device credentials, background startup, persistent queue |
-| E-ink device | Notes interface, local recording queue, sleep images, power management |
-| Optional reader | CrossPoint-based book reading, fonts, saved positions, TF-card library |
-| Book preparation | Backend EPUB/FB2 conversion and book API |
+## What is being polished
 
-The Pi stores your Markdown vault, index and queue. The device keeps local
-recordings and result data on its card; it is not a cloud-only recorder.
+AI notes are usable today. Current work focuses on response time, transcription quality, long-recording reliability and network recovery. The optional LTE path is still being verified; cellular registration and delivery depend on the modem, SIM and network.
 
-## Hardware and status
+### Next: Telegram
 
-- **Target:** Waveshare ESP32-S3-ePaper-3.97 — 800 × 480 e-paper, ES8311
-  microphone, TF card, rotary control, Li-Po battery.
-- **Transport:** Wi-Fi. The board has no built-in cellular modem.
-- **Firmware:** the `ws397` and `ws397-selftest` profiles are built; the
-  custom firmware has been flashed and exercised on the target board.
-- **Backend:** 73 automated tests pass with mocked Gemini. Live Pi processing
-  has created Markdown notes from device recordings.
-- **Languages:** Ukrainian, English, Russian and Polish in the device UI.
+Telegram integration is planned for a future iteration. It is not implemented yet.
 
-**TODO(verify):** external A7672E modem wiring and 4G operation, battery
-runtime, recovery after power loss, and the full question/answer path on
-hardware.
+## Get started
 
-Use the Waveshare profile for this project. Upstream profiles and
-documentation are included for provenance and do not imply MindInk support
-on every upstream board.
-
-## Install on Raspberry Pi
-
-Use 64-bit Raspberry Pi OS / Debian arm64. Clone this repository, enter its
-folder, then run:
+On a 64-bit Raspberry Pi OS / Debian arm64 installation, run from the cloned repository:
 
 ```bash
 sudo bash install.sh
 ```
 
-The installer sets up Docker, installs the service in `/opt/mindink` and
-enables background startup. Open the management link printed by the
-installer, enter your Gemini key, select available models and check the
-connection. Setup uses your own credentials; no production key is included
-in this repository.
+Follow [Pi setup](INSTALL_PI.md), then copy the [device configuration example](sd-card.example/mindink/config.example.json) to `/mindink/config.json` on the TF card. Keep the Gemini key on the server.
 
-| What | Where |
+Build the cellular firmware with PlatformIO:
+
+```bash
+pio run -d firmware -e ws397-modem
+```
+
+[Device guide](MINDOS_RUN.md) · [Backend development](BACKEND_DEVELOPMENT.md) · [Obsidian LiveSync](deploy/livesync/README.md)
+
+## Hardware & reference documents
+
+The prototype uses a 3.97-inch, 800 × 480 e-paper board with ES8311 audio and a TF card. Wi-Fi is built in; cellular connectivity uses a separate module.
+
+| Part | Documentation |
 |---|---|
-| Management | `http://PI_ADDRESS:8080/` |
-| Device API | `http://PI_ADDRESS:8000/` |
-| Notes | `/opt/mindink/data/vault/` |
-
-The backend needs internet access to Gemini. Management is intended for your
-private network; configure verified HTTPS for access beyond it. Full
-instructions: [INSTALL_PI.md](INSTALL_PI.md).
-
-## Configure and build the device
-
-1. Copy `config.example.json` to `/mindink/config.json` on the TF card.
-2. Set your server URL, device API key, Wi-Fi name and password.
-3. Keep the Gemini key on the Pi only.
-4. For HTTPS, provide the trusted public CA certificate at the configured
-   `ca_file` path.
-
-Install PlatformIO, then build from the repository root:
-
-```bash
-pio run -d firmware -e ws397
-pio run -d firmware -e ws397-selftest
-```
-
-Flashing, controls and sleep-screen setup: [MINDOS_RUN.md](MINDOS_RUN.md).
-Pin assignments are centralized in `config.h`. Do not infer modem pins from
-the header or reuse GPIO0 for project features.
-
-## Backend development
-
-Requires Python 3.12:
-
-```bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install --require-hashes -r backend/requirements-dev.lock
-.venv/bin/python -m pip install --no-deps -e backend
-cp .env.example .env
-# Fill .env with your own credentials before starting the server.
-.venv/bin/python -m mindink
-```
-
-Tests use mocked Gemini and do not spend API quota:
-
-```bash
-.venv/bin/python -m pytest backend/tests -q
-```
-
-See [BACKEND_DEVELOPMENT.md](BACKEND_DEVELOPMENT.md) for curl examples, API
-contracts, queue behavior and the developer Docker Compose setup.
-
-## Voice note cards
-
-Notes show recording time, category, title and body.
-
-- **Categories** are vault folders. Gemini compares the spoken content with
-  existing folders, reuses a suitable one and creates a new folder only when
-  none fits. The label is the folder name (`Загальне` for the root). Reading
-  context never determines the category.
-- **Reading context.** A note recorded with an open reader is linked to the
-  current book without asking the model. Device paths, cached-cover paths,
-  chapter/page and text offset stay in local TF metadata; only
-  title/author/chapter/page travel as reading context. The note view offers
-  a return-to-page action through the reader.
-- **Date and order.** Time prefers the device RTC; otherwise the server
-  acceptance time is shown for accepted notes. New captures carry a local
-  sequence so the newest stays first across reboots even without a clock.
-- **Old results** are enriched two at a time by the existing worker without
-  editing existing vault Markdown files.
-- **Power.** On WS397, PWR is reserved for recording: firmware disables both
-  TG28 held-PWR cutoff controls and checks their readback. Full power-off is
-  in the settings menu; inactivity sleep remains available.
-- **Limits.** Replies stay below 16 KiB. The device projection omits the raw
-  transcript and full body; authenticated body chunks contain at most 2048
-  Unicode scalars. Complete text is streamed to TF before the result is
-  committed. The detail view uses a checked PSRAM buffer up to 256 KiB, never
-  an internal-RAM fallback. The validated display limit is 65536 Unicode
-  scalars / 262144 UTF-8 bytes.
-
-**TODO(verify):** physical 20–30 second PWR hold on USB and battery; all
-display orientations, renamed/missing books, cover generation, heap peaks and
-page return after reflow.
-
-## Obsidian LiveSync over Tailscale
-
-MindInk uses a dedicated local Obsidian vault outside iCloud. The Pi runs
-CouchDB and the upstream LiveSync Bridge, which synchronizes the actual
-Markdown vault in both directions. Obsidian clients use **Self-hosted
-LiveSync**. See the setup and operations notes. The old Mac rsync LaunchAgent
-is disabled; its previously imported files are preserved.
-
-## Credentials and security
-
-Real `.env` files, filled device configuration, private keys, recordings,
-vault contents, logs and build outputs must stay outside Git. Examples
-contain placeholders only. Read [SECURITY.md](SECURITY.md) before sharing a
-configuration or diagnostic file. The Git history was scanned with Gitleaks
-before publication.
-
-## Credits and licenses
-
-MindOS builds on [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)
-and its FreeInk SDK. Credit for the original reader, UI foundations and
-shared device support belongs to their upstream authors; this is an
-independent adaptation. The Waveshare port and codec integration use the
-board vendor's published references.
-
-Original copyright and license notices remain in place; see
-[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), CrossPoint's MIT license
-and FreeInk's license. Dependencies retain their own licenses. Publishing
-this source does not relicense third-party components.
+| Waveshare ESP32-S3-ePaper-3.97 | [Board resources](https://docs.waveshare.com/ESP32-S3-ePaper-3.97/Resources-And-Documents) · [Schematic](hardware/reference/ESP32-S3_e-Paper-3.97-schematic.pdf) |
+| ESP32-S3 chip | [Official datasheet](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf) |
+| External SIMCom A7672E / A76XX modem | [Manufacturer & downloads](https://www.simcom.com/product/A7672.html) |
+| Carrier board | [Local hardware reference](hardware/reference/24mmX24mm%20Small-Size.pdf) |
+| Modem protocol | [AT commands](hardware/reference/A76XX_AT.pdf) · [HTTP(S)](hardware/reference/A76XX_HTTP.pdf) |
 
 ---
 
-<div align="center">
+Built by **BinioDev**. Reader foundations come from [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) and its FreeInk SDK; credit and original notices belong to their authors. See [third-party licenses](THIRD_PARTY_LICENSES.md).
 
-Built by **BinioDev** · Ukrainian, English, Russian, Polish
-
-</div>
+[Blog](https://blog.a-binio.dev) · [Report an issue](https://github.com/Zen7q/MindInk/issues)
